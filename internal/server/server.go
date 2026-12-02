@@ -1,0 +1,192 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"sync"
+
+	"context"
+
+	"github.com/wokealot/Silk/internal/pipeline"
+	"github.com/wokealot/Silk/internal/roblox"
+	"github.com/wokealot/Silk/internal/store"
+)
+
+type Server struct {
+	Limits pipeline.Limits
+	OnRun  func(*pipeline.Run)
+
+	st      *store.Store
+	api     pipeline.API
+	version string
+	user    func() roblox.User
+
+	mu   sync.Mutex
+	runs map[string]*pipeline.Run
+	cur  *pipeline.Run
+}
+
+type startBody struct {
+	AssetType     string  `json:"assetType"`
+	IDs           []int64 `json:"ids"`
+	PlaceID       int64   `json:"placeId"`
+	CreatorID     int64   `json:"creatorId"`
+	IsGroup       bool    `json:"isGroup"`
+	PlaceIDs      []int64 `json:"placeIds"`
+	PluginVersion string  `json:"pluginVersion"`
+}
+
+func New(st *store.Store, api pipeline.API, version string, user func() roblox.User) *Server {
+	return &Server{st: st, api: api, version: version, user: user, runs: map[string]*pipeline.Run{}}
+}
+
+func (s *Server) Current() *pipeline.Run {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cur
+}
+
+func (s *Server) Close() {
+	if r := s.Current(); r != nil {
+		r.Cancel()
+		<-r.Done()
+	}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func reason(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"reason": msg})
+}
+
+func (s *Server) readiness() (bool, string) {
+	set, err := s.st.LoadSettings()
+	switch {
+	case err != nil:
+		return false, "could not read Silk settings"
+	case s.user().ID == 0:
+		return false, "add your cookie in Silk settings"
+	case set.UserKey == "" && len(set.GroupKeys) == 0:
+		return false, "add an API key in Silk settings"
+	}
+	return true, ""
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /status", s.status)
+	mux.HandleFunc("POST /runs", s.start)
+	mux.HandleFunc("GET /runs/{id}/results", s.results)
+	return mux
+}
+
+func (s *Server) status(w http.ResponseWriter, r *http.Request) {
+	ready, why := s.readiness()
+	u := s.user()
+	out := map[string]any{
+		"version": s.version,
+		"ready":   ready,
+		"reason":  why,
+		"user":    map[string]any{"id": u.ID, "name": u.Name},
+		"run":     nil,
+	}
+	if cur := s.Current(); cur != nil {
+		snap := cur.Snapshot()
+		out["run"] = map[string]any{"id": snap.ID, "state": snap.State}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) start(w http.ResponseWriter, r *http.Request) {
+	var b startBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		reason(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if b.PluginVersion != "" && b.PluginVersion != s.version {
+		reason(w, http.StatusConflict, fmt.Sprintf("plugin is %s but Silk is %s, update the older one", b.PluginVersion, s.version))
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur != nil {
+		select {
+		case <-s.cur.Done():
+		default:
+			reason(w, http.StatusServiceUnavailable, "Silk is already reuploading")
+			return
+		}
+	}
+
+	set, err := s.st.LoadSettings()
+	if err != nil {
+		reason(w, http.StatusInternalServerError, "could not read Silk settings")
+		return
+	}
+	u := s.user()
+	if u.ID == 0 {
+		reason(w, http.StatusUnauthorized, "add your cookie in Silk settings")
+		return
+	}
+
+	cfg := pipeline.Config{
+		AssetType: b.AssetType,
+		IDs:       b.IDs,
+		PlaceID:   b.PlaceID,
+		PlaceIDs:  b.PlaceIDs,
+		UserID:    u.ID,
+		Limits:    s.Limits,
+	}
+	if b.IsGroup {
+		cfg.CreatorType, cfg.CreatorID, cfg.Key = "Group", b.CreatorID, set.GroupKeys[b.CreatorID]
+		if cfg.Key == "" {
+			reason(w, http.StatusUnauthorized, fmt.Sprintf("add an API key for group %d in Silk settings", b.CreatorID))
+			return
+		}
+	} else {
+		cfg.CreatorType, cfg.CreatorID, cfg.Key = "User", u.ID, set.UserKey
+		if cfg.Key == "" {
+			reason(w, http.StatusUnauthorized, "add your API key in Silk settings")
+			return
+		}
+	}
+
+	run := pipeline.Start(context.Background(), s.api, s.st, cfg)
+	s.cur = run
+	s.runs[run.ID] = run
+	if s.OnRun != nil {
+		go s.OnRun(run)
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": run.ID})
+}
+
+func (s *Server) results(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	run := s.runs[r.PathValue("id")]
+	s.mu.Unlock()
+	if run == nil {
+		reason(w, http.StatusNotFound, "unknown run")
+		return
+	}
+
+	after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+	pairs, next, done := run.Results(after)
+	if pairs == nil {
+		pairs = []store.Pair{}
+	}
+	snap := run.Snapshot()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"pairs":  pairs,
+		"next":   next,
+		"done":   done,
+		"state":  snap.State,
+		"reason": snap.Reason,
+	})
+}

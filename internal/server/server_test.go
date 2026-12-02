@@ -1,0 +1,207 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/wokealot/Silk/internal/pipeline"
+	"github.com/wokealot/Silk/internal/roblox"
+	"github.com/wokealot/Silk/internal/store"
+)
+
+type fake struct {
+	mu      sync.Mutex
+	calls   int
+	release chan struct{}
+}
+
+func (f *fake) hit() {
+	f.mu.Lock()
+	f.calls++
+	f.mu.Unlock()
+}
+
+func (f *fake) AssetsInfo(ctx context.Context, ids []int64) ([]roblox.AssetInfo, error) {
+	f.hit()
+	out := make([]roblox.AssetInfo, len(ids))
+	for i, id := range ids {
+		out[i] = roblox.AssetInfo{ID: id, Name: "A", TypeID: 24, CreatorType: "User", CreatorID: 3}
+	}
+	return out, nil
+}
+
+func (f *fake) Locate(ctx context.Context, ids []int64, place int64) ([]roblox.Location, error) {
+	f.hit()
+	out := make([]roblox.Location, len(ids))
+	for i, id := range ids {
+		out[i] = roblox.Location{AssetID: id, URL: "u"}
+	}
+	return out, nil
+}
+
+func (f *fake) CreatorPlaces(ctx context.Context, t string, id int64) ([]int64, error) {
+	f.hit()
+	return nil, nil
+}
+
+func (f *fake) Download(ctx context.Context, url string) ([]byte, error) {
+	f.hit()
+	return []byte("x"), nil
+}
+
+func (f *fake) CreateAsset(ctx context.Context, key string, r roblox.CreateRequest) (roblox.Operation, error) {
+	f.hit()
+	if f.release != nil {
+		select {
+		case <-f.release:
+		case <-ctx.Done():
+			return roblox.Operation{}, ctx.Err()
+		}
+	}
+	return roblox.Operation{Done: true, AssetID: 9000 + int64(len(r.Data))}, nil
+}
+
+func (f *fake) GetOperation(ctx context.Context, key, path string) (roblox.Operation, error) {
+	return roblox.Operation{Done: true, AssetID: 1}, nil
+}
+
+func setup(t *testing.T, f *fake, settings store.Settings) (*Server, *httptest.Server) {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.GroupKeys == nil {
+		settings.GroupKeys = map[int64]string{}
+	}
+	st.SaveSettings(settings)
+	s := New(st, f, "2.0.0", func() roblox.User { return roblox.User{ID: 77, Name: "woke"} })
+	s.Limits = pipeline.Limits{Create: 60000, Poll: 60000, Locate: 60000, Info: 60000}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	t.Cleanup(s.Close)
+	return s, srv
+}
+
+func post(t *testing.T, srv *httptest.Server, body map[string]any) (int, map[string]any) {
+	t.Helper()
+	b, _ := json.Marshal(body)
+	resp, err := http.Post(srv.URL+"/runs", "application/json", bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+func results(t *testing.T, srv *httptest.Server, id string, after int) map[string]any {
+	t.Helper()
+	resp, err := http.Get(fmt.Sprintf("%s/runs/%s/results?after=%d", srv.URL, id, after))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	json.NewDecoder(resp.Body).Decode(&out)
+	return out
+}
+
+func runBody(ids ...int64) map[string]any {
+	return map[string]any{"assetType": "Animation", "ids": ids, "placeId": 5, "creatorId": 456, "isGroup": true, "placeIds": []int64{}, "pluginVersion": "2.0.0"}
+}
+
+func TestStartAndPollCursor(t *testing.T) {
+	_, srv := setup(t, &fake{}, store.Settings{Cookie: "c", GroupKeys: map[int64]string{456: "gk"}})
+	code, out := post(t, srv, runBody(11, 12))
+	if code != 200 {
+		t.Fatalf("code %d %v", code, out)
+	}
+	id := out["id"].(string)
+
+	var first map[string]any
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		first = results(t, srv, id, 0)
+		if first["done"] == true {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("never done: %v", first)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(first["pairs"].([]any)) != 2 || first["next"].(float64) != 2 {
+		t.Fatalf("first %v", first)
+	}
+	again := results(t, srv, id, 0)
+	if len(again["pairs"].([]any)) != 2 {
+		t.Fatalf("same cursor changed: %v", again)
+	}
+	rest := results(t, srv, id, 2)
+	if len(rest["pairs"].([]any)) != 0 {
+		t.Fatalf("after cursor %v", rest)
+	}
+}
+
+func TestBusy(t *testing.T) {
+	f := &fake{release: make(chan struct{})}
+	defer close(f.release)
+	_, srv := setup(t, f, store.Settings{Cookie: "c", GroupKeys: map[int64]string{456: "gk"}})
+	if code, _ := post(t, srv, runBody(1)); code != 200 {
+		t.Fatalf("first %d", code)
+	}
+	if code, _ := post(t, srv, runBody(2)); code != 503 {
+		t.Fatalf("second %d", code)
+	}
+}
+
+func TestVersionMismatch(t *testing.T) {
+	_, srv := setup(t, &fake{}, store.Settings{Cookie: "c", GroupKeys: map[int64]string{456: "gk"}})
+	body := runBody(1)
+	body["pluginVersion"] = "1.7.2"
+	if code, _ := post(t, srv, body); code != 409 {
+		t.Fatalf("code %d", code)
+	}
+}
+
+func TestGroupKeyMissing(t *testing.T) {
+	f := &fake{}
+	_, srv := setup(t, f, store.Settings{Cookie: "c", UserKey: "uk"})
+	code, out := post(t, srv, runBody(1))
+	if code != 401 || out["reason"] != "add an API key for group 456 in Silk settings" {
+		t.Fatalf("code %d %v", code, out)
+	}
+	if f.calls != 0 {
+		t.Fatalf("api called %d times", f.calls)
+	}
+}
+
+func TestStatus(t *testing.T) {
+	_, srv := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "uk"})
+	resp, err := http.Get(srv.URL + "/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	json.NewDecoder(resp.Body).Decode(&out)
+	if out["version"] != "2.0.0" || out["ready"] != true || out["user"].(map[string]any)["name"] != "woke" {
+		t.Fatalf("status %v", out)
+	}
+}
+
+func TestUnknownRun(t *testing.T) {
+	_, srv := setup(t, &fake{}, store.Settings{})
+	resp, _ := http.Get(srv.URL + "/runs/nope/results?after=0")
+	if resp.StatusCode != 404 {
+		t.Fatalf("code %d", resp.StatusCode)
+	}
+}
