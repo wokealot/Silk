@@ -79,10 +79,10 @@ function countTo(node, target) {
     node.textContent = target.toLocaleString();
     return;
   }
-  const start = performance.now();
+  const start = performance.now() + 250;
   const step = (now) => {
-    const t = Math.min(1, (now - start) / 700);
-    const eased = 1 - Math.pow(1 - t, 3);
+    const t = Math.max(0, Math.min(1, (now - start) / 900));
+    const eased = t === 1 ? 1 : 1 - Math.exp(-7 * t) * Math.cos(6 * t);
     node.textContent = Math.round(from + (target - from) * eased).toLocaleString();
     if (t < 1) requestAnimationFrame(step);
   };
@@ -222,15 +222,17 @@ function renderChart(a) {
       const clip = svg("clipPath", { id: clipId });
       clip.append(svg("rect", { x, y: top + plotH - fullH, width: barW, height: fullH + 4, rx: 4 }));
       col.append(clip);
-      const bars = svg("g", { "clip-path": `url(#${clipId})` });
+      const bars = svg("g", { class: "bar", style: `--b:${i}` });
+      const clipped = svg("g", { "clip-path": `url(#${clipId})` });
       let y = top + plotH;
       for (const k of kinds) {
         const n = d.counts[k] || 0;
         if (!n) continue;
         const segH = (n / max) * plotH;
         y -= segH;
-        bars.append(svg("rect", { class: "seg", x, y: y + 1, width: barW, height: Math.max(segH - 2, 1), fill: `var(${kindVar[k]})`, style: `animation-delay:${i * 18}ms` }));
+        clipped.append(svg("rect", { class: "seg", x, y: y + 1, width: barW, height: Math.max(segH - 2, 1), fill: `var(${kindVar[k]})` }));
       }
+      bars.append(clipped);
       col.append(bars);
     }
     const hit = svg("rect", { class: "hit", x: left + i * slot, y: top, width: slot, height: plotH + bottom });
@@ -312,7 +314,7 @@ function renderRecent(a) {
     ...runs.map((r, i) =>
       el(
         "li",
-        { style: `--series: var(${kindVar[r.assetType] || "--muted"}); animation-delay:${400 + i * 60}ms` },
+        { style: `--series: var(${kindVar[r.assetType] || "--muted"}); --r:${i}` },
         chip(r.assetType),
         el("span", {}, el("b", {}, r.done || !r.failed ? `${r.done.toLocaleString()} ${plural(r.assetType, r.done)}` : `${r.failed.toLocaleString()} ${plural(r.assetType, r.failed)} failed`)),
         r.failed && r.done ? el("span", { class: "bad-pill" }, `${r.failed} failed`) : el("span"),
