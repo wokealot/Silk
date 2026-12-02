@@ -1,0 +1,8 @@
+{
+  "name": "Silk",
+  "short_name": "Silk",
+  "display": "standalone",
+  "background_color": "#16131d",
+  "theme_color": "#1e1a27",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

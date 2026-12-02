@@ -1,0 +1,377 @@
+"use strict";
+
+const params = new URLSearchParams(location.search);
+if (params.get("t")) {
+  sessionStorage.setItem("silk-token", params.get("t"));
+  history.replaceState(null, "", location.pathname + location.hash);
+}
+const token = sessionStorage.getItem("silk-token") || "";
+
+const $ = (id) => document.getElementById(id);
+
+const state = { app: null, items: new Map(), logLines: 0, runId: null, frame: 0 };
+
+const typeWords = { Animation: "animations", Sound: "sounds", Mesh: "meshes" };
+const stateWords = {
+  Queued: "Queued",
+  Info: "Reading info",
+  Locate: "Finding a download",
+  Download: "Downloading",
+  Upload: "Uploading",
+  Processing: "Processing on Roblox",
+};
+const active = new Set(["Info", "Locate", "Download", "Upload", "Processing"]);
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    ...options,
+    headers: { "X-Silk-Token": token, "Content-Type": "application/json", ...(options.headers || {}) },
+  });
+  if (res.status === 204) return null;
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((body && body.error) || `Request failed (${res.status})`);
+  return body;
+}
+
+function post(path, body) {
+  return api(path, { method: "POST", body: body ? JSON.stringify(body) : undefined });
+}
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children) node.append(c);
+  return node;
+}
+
+function elapsed(since) {
+  const s = Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 1000));
+  const m = Math.floor(s / 60);
+  const h = Math.floor(m / 60);
+  if (h) return `${h}h ${m % 60}m`;
+  if (m) return `${m}m ${s % 60}s`;
+  return `${s}s`;
+}
+
+function secondsUntil(t) {
+  if (!t || t.startsWith("0001")) return 0;
+  return Math.ceil((new Date(t).getTime() - Date.now()) / 1000);
+}
+
+function schedule() {
+  if (state.frame) return;
+  state.frame = requestAnimationFrame(() => {
+    state.frame = 0;
+    renderRun();
+  });
+}
+
+function setView() {
+  const view = (location.hash || "#run").slice(1);
+  for (const v of ["run", "history", "settings"]) {
+    $(`view-${v}`).hidden = v !== view;
+    document.querySelector(`[data-view="${v}"]`).toggleAttribute("aria-current", v === view);
+    if (v === view) document.querySelector(`[data-view="${v}"]`).setAttribute("aria-current", "page");
+  }
+  if (view === "history") loadHistory();
+}
+
+function renderWho() {
+  const a = state.app;
+  const who = $("who");
+  who.replaceChildren();
+  if (!a) return;
+  if (a.user && a.user.id) {
+    who.append(el("b", {}, a.user.displayName || a.user.name), `@${a.user.name}`);
+  } else {
+    who.append("Not signed in");
+  }
+  if (a.quota) who.append(el("br"), `Audio ${a.quota.used} of ${a.quota.limit}`);
+}
+
+function setupHint() {
+  const a = state.app;
+  if (!a) return "";
+  if (!a.user || !a.user.id) return "Add your cookie in Settings first.";
+  if (!a.userKey && a.groupKeys.length === 0) return "Add an API key in Settings first.";
+  return "";
+}
+
+function renderBanner(run) {
+  const banner = $("banner");
+  if (!run || run.state !== "Paused") {
+    banner.hidden = true;
+    return;
+  }
+  const needsSettings = /cookie|API key/i.test(run.reason || "");
+  banner.replaceChildren(
+    el("span", {}, `Paused: ${run.reason || "paused"}`),
+    needsSettings
+      ? el("button", { class: "small", onclick: () => (location.hash = "#settings") }, "Open settings")
+      : el("button", { class: "small", onclick: () => post("/api/run/resume") }, "Resume"),
+  );
+  banner.hidden = false;
+}
+
+function renderRun() {
+  const a = state.app;
+  const run = a && a.run;
+  renderBanner(run);
+  $("run-empty").hidden = !!run;
+  $("run-live").hidden = !run;
+  $("setup-hint").textContent = setupHint();
+  if (!run) return;
+
+  const finished = run.state === "Finished" || run.state === "Cancelled";
+  const handled = run.done + run.failed + run.skipped;
+  const word = typeWords[run.assetType] || "assets";
+  $("run-title").textContent = finished
+    ? run.state === "Cancelled" ? `Cancelled reuploading ${word}` : `Reuploaded ${word}`
+    : `Reuploading ${word}`;
+  $("run-sub").textContent = finished ? `Took ${elapsed(run.started)}. Studio swaps the new ids in as it receives them.` : `Running for ${elapsed(run.started)}`;
+
+  $("count-done").textContent = handled;
+  $("count-total").textContent = run.total;
+  $("t-done").textContent = run.done;
+  $("t-failed").textContent = run.failed;
+  $("t-skipped").textContent = run.skipped;
+
+  const pct = run.total ? (handled / run.total) * 100 : 0;
+  $("thread-fill").style.width = `${pct}%`;
+  $("thread").classList.toggle("moving", !finished && run.state !== "Paused");
+  $("thread").setAttribute("aria-valuemax", run.total);
+  $("thread").setAttribute("aria-valuenow", handled);
+
+  $("btn-pause").hidden = finished;
+  $("btn-cancel").hidden = finished;
+  $("btn-pause").textContent = run.state === "Paused" ? "Resume" : "Pause";
+
+  const items = [...state.items.values()];
+  let longestWait = 0;
+  const flying = items.filter((i) => {
+    const wait = secondsUntil(i.waitUntil);
+    if (wait > 0 && !["Done", "Failed", "Skipped"].includes(i.state)) longestWait = Math.max(longestWait, wait);
+    return active.has(i.state);
+  });
+
+  const pill = $("rate-pill");
+  pill.hidden = longestWait <= 0 || finished;
+  pill.textContent = `Rate limited, resumes in ${longestWait}s`;
+
+  const list = $("flight");
+  list.replaceChildren(
+    ...flying.slice(0, 14).map((i) => {
+      const wait = secondsUntil(i.waitUntil);
+      const label = wait > 0 ? `Waiting ${wait}s` : stateWords[i.state] || i.state;
+      return el(
+        "li",
+        { class: wait > 0 ? "waiting" : "" },
+        el("span", { class: "name", title: `${i.name} (${i.id})` }, i.name),
+        el("span", { class: `state${wait > 0 ? " wait" : ""}` }, label),
+        el("button", { class: "ghost small", onclick: () => post("/api/run/skip", { id: i.id }), "aria-label": `Skip ${i.name}` }, "Skip"),
+      );
+    }),
+  );
+  $("flight-empty").hidden = flying.length > 0 || finished;
+
+  const failed = items.filter((i) => i.state === "Failed");
+  $("failures").hidden = failed.length === 0;
+  $("fail-count").textContent = failed.length;
+  $("fail-list").replaceChildren(
+    ...failed.map((i) => el("li", {}, el("span", {}, `${i.name} (${i.id})`), el("span", {}, i.reason || ""))),
+  );
+}
+
+function addLog(level, text) {
+  const log = $("log");
+  const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+  log.append(el("div", { class: level || "" }, text));
+  state.logLines++;
+  while (state.logLines > 2000) {
+    log.firstChild.remove();
+    state.logLines--;
+  }
+  if (stick) log.scrollTop = log.scrollHeight;
+}
+
+function applyState(s) {
+  const newRun = s.run && s.run.id !== state.runId;
+  if (newRun || !s.run) {
+    state.items.clear();
+    if (newRun) {
+      $("log").replaceChildren();
+      state.logLines = 0;
+    }
+  }
+  state.runId = s.run ? s.run.id : null;
+  for (const i of s.items || []) state.items.set(i.id, i);
+  state.app = s;
+  renderWho();
+  renderSettings();
+  schedule();
+}
+
+function connect() {
+  const es = new EventSource(`/api/events?t=${encodeURIComponent(token)}`);
+  es.addEventListener("state", (e) => applyState(JSON.parse(e.data)));
+  es.addEventListener("item", (e) => {
+    const ev = JSON.parse(e.data);
+    if (ev.item) state.items.set(ev.item.id, ev.item);
+    schedule();
+  });
+  es.addEventListener("run", (e) => {
+    const ev = JSON.parse(e.data);
+    if (!ev.run || !state.app) return;
+    if (ev.run.id !== state.runId) return refresh();
+    state.app.run = ev.run;
+    schedule();
+  });
+  es.addEventListener("log", (e) => {
+    const ev = JSON.parse(e.data);
+    addLog(ev.level, ev.log);
+  });
+  es.onerror = () => {
+    es.close();
+    setTimeout(connect, 1500);
+  };
+}
+
+async function refresh() {
+  try {
+    applyState(await api("/api/state"));
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+async function loadHistory() {
+  const runs = await api("/api/runs").catch(() => []);
+  $("runs-empty").hidden = runs.length > 0;
+  $("runs").replaceChildren(
+    ...runs.map((r) => {
+      const started = new Date(r.started);
+      const failed = r.failed || [];
+      const li = el(
+        "li",
+        {},
+        el(
+          "div",
+          { class: "run-row" },
+          el(
+            "div",
+            {},
+            el("div", { class: "what" }, `${r.pairs ? r.pairs.length : 0} ${typeWords[r.assetType] || "assets"} reuploaded`),
+            el("div", { class: "when" }, started.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })),
+          ),
+          el("div", { class: "nums" }, failed.length ? el("b", {}, `${failed.length} failed`) : ""),
+          el("a", { class: "export", href: `/api/runs/${r.id}/export?t=${encodeURIComponent(token)}`, download: "" }, "Export JSON"),
+        ),
+      );
+      if (failed.length) {
+        li.append(el("ul", { class: "run-fails" }, ...failed.slice(0, 50).map((f) => el("li", {}, `${f.name} (${f.id}): ${f.reason}`))));
+      }
+      return li;
+    }),
+  );
+}
+
+function renderSettings() {
+  const a = state.app;
+  if (!a) return;
+  $("account-line").textContent = a.user && a.user.id
+    ? `Signed in as ${a.user.displayName || a.user.name} (@${a.user.name}). Paste a new cookie to switch accounts.`
+    : "Silk downloads assets with your account cookie.";
+  $("key-current").textContent = a.userKey ? `saved ${a.userKey}` : "";
+  if (document.activeElement !== $("port")) $("port").value = a.port;
+  $("data-dir").textContent = `Settings and history live in ${a.dataDir}. Your cookie and keys are encrypted there.`;
+
+  const q = a.quota;
+  $("quota").hidden = !q;
+  if (q) {
+    $("quota-text").textContent = `${q.used} of ${q.limit}`;
+    $("quota-fill").style.width = `${Math.min(100, (q.used / q.limit) * 100)}%`;
+  }
+
+  $("group-keys").replaceChildren(
+    ...a.groupKeys.map((g) =>
+      el(
+        "li",
+        {},
+        el("span", {}, el("b", {}, `Group ${g.id}`), g.key),
+        el("button", {
+          class: "ghost small danger",
+          onclick: async () => {
+            await api(`/api/groupkey/${g.id}`, { method: "DELETE" });
+            refresh();
+          },
+        }, "Remove"),
+      ),
+    ),
+  );
+}
+
+function bindForm(formId, msgId, run) {
+  $(formId).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const button = e.submitter || $(formId).querySelector("button");
+    const msg = $(msgId);
+    button.disabled = true;
+    msg.className = "msg";
+    msg.textContent = "Checking with Roblox…";
+    try {
+      msg.textContent = (await run()) || "Saved";
+      msg.classList.add("ok");
+      refresh();
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.classList.add("bad");
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+bindForm("form-cookie", "msg-cookie", async () => {
+  const user = await post("/api/cookie", { cookie: $("cookie").value });
+  $("cookie").value = "";
+  return `Signed in as ${user.displayName || user.name}`;
+});
+
+bindForm("form-key", "msg-key", async () => {
+  await post("/api/key", { key: $("key").value.trim() });
+  $("key").value = "";
+  return "Key saved";
+});
+
+bindForm("form-group", "msg-group", async () => {
+  const id = Number($("group-id").value.trim());
+  await post("/api/groupkey", { groupId: id, key: $("group-key").value.trim() });
+  $("group-id").value = "";
+  $("group-key").value = "";
+  return `Key saved for group ${id}`;
+});
+
+bindForm("form-port", "msg-port", async () => {
+  await post("/api/port", { port: Number($("port").value) });
+  return "Saved. Restart Silk to use the new port.";
+});
+
+$("btn-pause").addEventListener("click", () => {
+  const paused = state.app && state.app.run && state.app.run.state === "Paused";
+  post(paused ? "/api/run/resume" : "/api/run/pause");
+});
+$("btn-cancel").addEventListener("click", () => post("/api/run/cancel"));
+$("group-id").addEventListener("input", (e) => (e.target.value = e.target.value.replace(/\D/g, "")));
+$("port").addEventListener("input", (e) => (e.target.value = e.target.value.replace(/\D/g, "")));
+
+window.addEventListener("hashchange", setView);
+setInterval(schedule, 1000);
+setInterval(refresh, 5000);
+
+setView();
+refresh();
+connect();

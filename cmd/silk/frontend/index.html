@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Silk</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="rail" aria-label="Sections">
+    <div class="brand">
+      <img src="icon.svg" alt="" width="22" height="22">
+      <span>Silk</span>
+    </div>
+    <a href="#run" data-view="run" class="nav">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg>Run
+    </a>
+    <a href="#history" data-view="history" class="nav">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9"/></svg>History
+    </a>
+    <a href="#settings" data-view="settings" class="nav">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings
+    </a>
+    <div class="who" id="who"></div>
+  </nav>
+
+  <main>
+    <section id="view-run" class="view" aria-labelledby="run-title">
+      <div id="banner" class="banner" hidden></div>
+
+      <div id="run-empty" class="empty">
+        <svg class="spool" viewBox="0 0 260 90" aria-hidden="true">
+          <path d="M4 70 C 56 70, 64 16, 118 16 S 182 74, 256 34" pathLength="1" />
+        </svg>
+        <h1>Nothing running</h1>
+        <p>Open the Silk panel in Roblox Studio and press Reupload. Progress shows up here as it happens.</p>
+        <p class="hint" id="setup-hint"></p>
+      </div>
+
+      <div id="run-live" hidden>
+        <header class="run-head">
+          <div>
+            <h1 id="run-title">Reuploading</h1>
+            <p class="sub" id="run-sub"></p>
+          </div>
+          <div class="actions">
+            <button id="btn-pause" class="ghost">Pause</button>
+            <button id="btn-cancel" class="ghost danger">Cancel</button>
+          </div>
+        </header>
+
+        <div class="count">
+          <span class="big" id="count-done">0</span>
+          <span class="of">of <span id="count-total">0</span></span>
+          <span id="rate-pill" class="pill wait" hidden></span>
+        </div>
+
+        <div class="thread" role="progressbar" aria-labelledby="run-title" aria-valuemin="0" id="thread">
+          <div class="thread-fill" id="thread-fill"></div>
+        </div>
+
+        <ul class="tallies">
+          <li><span class="dot ok"></span><b id="t-done">0</b> uploaded</li>
+          <li><span class="dot bad"></span><b id="t-failed">0</b> failed</li>
+          <li><span class="dot idle"></span><b id="t-skipped">0</b> skipped</li>
+        </ul>
+
+        <div class="split">
+          <div>
+            <h2>In flight</h2>
+            <ul class="flight" id="flight"></ul>
+            <p class="quiet" id="flight-empty">Waiting for the next asset.</p>
+          </div>
+          <div>
+            <h2>Log</h2>
+            <div class="log" id="log" tabindex="0" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <details class="failures" id="failures" hidden>
+          <summary><span id="fail-count">0</span> failed</summary>
+          <ul id="fail-list"></ul>
+        </details>
+      </div>
+    </section>
+
+    <section id="view-history" class="view" hidden>
+      <h1>History</h1>
+      <p class="sub">Every run is saved here. Export one to get its old and new ids as JSON.</p>
+      <ul class="runs" id="runs"></ul>
+      <p class="quiet" id="runs-empty" hidden>No runs yet.</p>
+    </section>
+
+    <section id="view-settings" class="view" hidden>
+      <h1>Settings</h1>
+
+      <div class="group">
+        <h2>Roblox account</h2>
+        <p class="sub" id="account-line">Silk downloads assets with your account cookie.</p>
+        <form id="form-cookie" class="field">
+          <label for="cookie">.ROBLOSECURITY cookie</label>
+          <div class="row">
+            <input id="cookie" type="password" autocomplete="off" spellcheck="false" placeholder="_|WARNING:-DO-NOT-SHARE-THIS…">
+            <button type="submit">Save cookie</button>
+          </div>
+          <p class="msg" id="msg-cookie"></p>
+        </form>
+      </div>
+
+      <div class="group">
+        <h2>Open Cloud API key</h2>
+        <p class="sub">Uploads use an API key. Make one at <a href="https://create.roblox.com/dashboard/credentials?activeTab=ApiKeysTab" target="_blank" rel="noreferrer">Creator Dashboard credentials</a>, add the Assets API with read and write, and paste it here.</p>
+        <form id="form-key" class="field">
+          <label for="key">Your API key <span class="current" id="key-current"></span></label>
+          <div class="row">
+            <input id="key" type="password" autocomplete="off" spellcheck="false">
+            <button type="submit">Save key</button>
+          </div>
+          <p class="msg" id="msg-key"></p>
+        </form>
+        <div class="quota" id="quota" hidden>
+          <div class="quota-head"><span>Audio uploads this month</span><b id="quota-text"></b></div>
+          <div class="meter"><div id="quota-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2>Group API keys</h2>
+        <p class="sub">Group games upload to the group, which needs a key created under that group.</p>
+        <ul class="keys" id="group-keys"></ul>
+        <form id="form-group" class="field">
+          <div class="row">
+            <input id="group-id" inputmode="numeric" placeholder="Group id" aria-label="Group id" class="narrow">
+            <input id="group-key" type="password" autocomplete="off" spellcheck="false" placeholder="Group API key" aria-label="Group API key">
+            <button type="submit">Add</button>
+          </div>
+          <p class="msg" id="msg-group"></p>
+        </form>
+      </div>
+
+      <div class="group">
+        <h2>Connection</h2>
+        <form id="form-port" class="field">
+          <label for="port">Port</label>
+          <div class="row">
+            <input id="port" inputmode="numeric" class="narrow">
+            <button type="submit">Save port</button>
+          </div>
+          <p class="msg" id="msg-port">Match this in the plugin. Takes effect the next time Silk starts.</p>
+        </form>
+        <p class="sub small" id="data-dir"></p>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
