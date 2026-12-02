@@ -165,7 +165,7 @@ function renderTiles(a) {
     ...kinds.map((kind, i) => {
       const num = el("span", { class: "num", "data-value": 0 }, "0");
       requestAnimationFrame(() => countTo(num, month[kind] || 0));
-      const values = daily.slice(-14).map((d) => d.counts[kind] || 0);
+      const values = daily.map((d) => d.counts[kind] || 0);
       return el(
         "article",
         { class: "card tile", style: `--series: var(${kindVar[kind]}); --i:${i + 2}` },
@@ -244,8 +244,10 @@ function renderChart(a) {
       tip.hidden = false;
       const cx = left + i * slot + slot / 2;
       const tw = tip.offsetWidth;
-      tip.style.left = `${Math.min(Math.max(cx - tw / 2 + box.offsetLeft, box.offsetLeft), box.offsetLeft + w - tw)}px`;
-      tip.style.top = `${box.offsetTop - 8 + Math.max(0, top + plotH - (totals[i] / max) * plotH - tip.offsetHeight)}px`;
+      const right = cx + slot / 2 + 10;
+      const x = right + tw <= w ? right : cx - slot / 2 - 10 - tw;
+      tip.style.left = `${box.offsetLeft + Math.max(0, x)}px`;
+      tip.style.top = `${box.offsetTop + top}px`;
     });
     hit.addEventListener("mouseleave", () => {
       col.classList.remove("on");
@@ -327,6 +329,22 @@ function renderTotals(a) {
   $("t-ids").textContent = t.remembered.toLocaleString();
   const tried = t.reuploaded + t.failed;
   $("t-rate").textContent = tried ? `${Math.round((t.reuploaded / tried) * 1000) / 10}%` : "–";
+
+  const month = a.month || {};
+  const sum = kinds.reduce((n, k) => n + (month[k] || 0), 0);
+  $("share").replaceChildren(
+    ...kinds
+      .filter((k) => month[k])
+      .map((k) => {
+        const seg = el("span", { style: `--series: var(${kindVar[k]}); width: 0`, title: `${title(typeWords[k])}: ${month[k]}` });
+        requestAnimationFrame(() => (seg.style.width = `${(month[k] / sum) * 100}%`));
+        return seg;
+      }),
+  );
+  $("share-legend").replaceChildren(
+    ...kinds.map((k) => el("li", {}, el("span", { class: "sw", style: `--series: var(${kindVar[k]})` }), title(typeWords[k]), el("b", {}, sum ? `${Math.round(((month[k] || 0) / sum) * 100)}%` : "0%"))),
+  );
+  $("share-wrap").hidden = !sum;
 }
 
 function renderIdle() {
