@@ -287,3 +287,29 @@ func TestResumeRefusesAnotherAccount(t *testing.T) {
 		t.Fatal("resumed a run that belongs to another account")
 	}
 }
+
+func TestCheckIncludesSoundQuota(t *testing.T) {
+	s, srv := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "uk"})
+	s.Quota = func() (int, bool) { return 50, true }
+	ask := func(kind string) map[string]any {
+		b, _ := json.Marshal(map[string]any{"assetType": kind, "ids": []int64{11000000005}})
+		resp, err := http.Post(srv.URL+"/check", "application/json", bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		json.NewDecoder(resp.Body).Decode(&out)
+		return out
+	}
+	if left, ok := ask("Sound")["quotaLeft"].(float64); !ok || left != 50 {
+		t.Fatalf("sound check missing quotaLeft: %v", ask("Sound"))
+	}
+	if _, ok := ask("Animation")["quotaLeft"]; ok {
+		t.Fatal("animation check shouldn't carry a sound quota")
+	}
+	s.Quota = func() (int, bool) { return 0, false }
+	if _, ok := ask("Sound")["quotaLeft"]; ok {
+		t.Fatal("unknown quota was sent as a number")
+	}
+}

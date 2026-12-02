@@ -161,6 +161,13 @@ func main() {
 	app.quit = func() { once.Do(func() { close(done) }) }
 	srv.OnRun = app.pump
 	srv.Build = build
+	srv.Quota = func() (int, bool) {
+		q := app.currentQuota(false)
+		if q == nil {
+			return 0, false
+		}
+		return max(q.Limit-q.Used, 0), true
+	}
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", set.Port, app.token)
 	app.openWindow = func() {

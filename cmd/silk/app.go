@@ -59,13 +59,15 @@ type stateView struct {
 	Items     []pipeline.Item       `json:"items"`
 	Quota     *quotaView            `json:"quota"`
 
-	PluginInstalled bool        `json:"pluginInstalled"`
-	PluginSeen      bool        `json:"pluginSeen"`
-	PluginsDir      string      `json:"pluginsDir"`
-	Avatar          string      `json:"avatar"`
-	Update          *release    `json:"update"`
-	Latest          string      `json:"latest"`
-	Resume          *resumeView `json:"resume"`
+	PluginInstalled bool           `json:"pluginInstalled"`
+	PluginSeen      bool           `json:"pluginSeen"`
+	PluginsDir      string         `json:"pluginsDir"`
+	Avatar          string         `json:"avatar"`
+	Update          *release       `json:"update"`
+	Latest          string         `json:"latest"`
+	Resume          *resumeView    `json:"resume"`
+	Month           map[string]int `json:"month"`
+	LastRun         *lastRunView   `json:"lastRun"`
 }
 
 type resumeView struct {
@@ -261,6 +263,9 @@ func (a *App) snapshot() stateView {
 	v.PluginInstalled = pluginPresent(v.PluginsDir)
 	v.PluginSeen = a.srv.PluginSeen()
 	v.Avatar = a.avatar(v.User.ID)
+	if runs, err := a.st.Runs(); err == nil {
+		v.Month, v.LastRun = monthStats(runs, time.Now()), lastRun(runs)
+	}
 	if act, ok := a.st.LoadActive(); ok && act.UserID == v.User.ID && !a.running() {
 		v.Resume = &resumeView{AssetType: act.AssetType, Remaining: len(act.Remaining), Started: act.Started}
 	}

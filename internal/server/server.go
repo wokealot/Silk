@@ -20,6 +20,7 @@ type Server struct {
 	Limits pipeline.Limits
 	OnRun  func(*pipeline.Run)
 	Build  string
+	Quota  func() (int, bool)
 
 	st      *store.Store
 	api     pipeline.API
@@ -245,7 +246,13 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 		reason(w, http.StatusBadGateway, "couldn't check the ids with Roblox: "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	out := map[string]any{"items": items}
+	if b.AssetType == "Sound" && s.Quota != nil {
+		if left, ok := s.Quota(); ok {
+			out["quotaLeft"] = left
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) results(w http.ResponseWriter, r *http.Request) {
