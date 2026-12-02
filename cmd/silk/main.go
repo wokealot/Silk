@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
@@ -146,6 +147,9 @@ func main() {
 		cancel()
 	}
 
+	cleanupOldExe()
+	syncPlugin(pluginsDir(), pluginWithIcon(set.IconID))
+
 	srv := server.New(st, client, version, client.User)
 	var once sync.Once
 	done := make(chan struct{})
@@ -180,4 +184,10 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	httpSrv.Shutdown(ctx)
+
+	if app.restart.Load() {
+		if exe, err := os.Executable(); err == nil {
+			exec.Command(exe).Start()
+		}
+	}
 }

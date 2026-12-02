@@ -13,7 +13,7 @@ App
 - Cookie and key are saved encrypted. Past runs are kept in History, which you can search by id, export or clear.
 - Assets that were already reuploaded are swapped instantly on later runs.
 - Click a row in the log to copy the new id. A Windows notification shows when a run finishes in the background.
-- Checks GitHub for new versions. Opening a newer Silk replaces one that's already running.
+- Updates itself: when a new version is out, click Update now and Silk downloads it, checks it, restarts and refreshes the Studio plugin. Opening a newer Silk also replaces one that's already running.
 - Fixed retries sending empty bodies, the censored audio retry uploading nothing, a crash in the sound path, creator games only reading the first page, and the timer running after a run ended.
 
 Plugin

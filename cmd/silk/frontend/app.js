@@ -416,7 +416,7 @@ function renderSettings() {
 
   const u = a.update;
   $("update-pill").hidden = !u;
-  $("update-link").hidden = !u;
+  $("update-actions").hidden = !u;
   if (u) $("update-link").href = u.url;
   $("update-text").textContent = u
     ? `Silk ${u.tag.replace(/^v/, "")} is out. You're on ${a.version}.`
@@ -429,6 +429,20 @@ function renderSettings() {
     $("quota-fill").style.width = `${Math.min(100, (q.used / q.limit) * 100)}%`;
   }
 }
+
+$("update-now").addEventListener("click", async () => {
+  const button = $("update-now");
+  button.disabled = true;
+  button.textContent = "Updating…";
+  $("msg-update").textContent = "Downloading the new version. Silk restarts by itself when it's done.";
+  try {
+    await post("/api/update");
+  } catch (err) {
+    button.disabled = false;
+    button.textContent = "Update now";
+    $("msg-update").textContent = err.message;
+  }
+});
 
 $("open-data").addEventListener("click", () => post("/api/data/open").catch(() => {}));
 

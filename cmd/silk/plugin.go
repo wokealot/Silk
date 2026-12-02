@@ -92,3 +92,10 @@ func iconSum() string {
 	sum := sha256.Sum256(iconPNG)
 	return hex.EncodeToString(sum[:8])
 }
+
+func syncPlugin(dir string, want []byte) bool {
+	if !pluginPresent(dir) || pluginInstalled(dir, want) {
+		return false
+	}
+	return installPlugin(dir, want) == nil
+}

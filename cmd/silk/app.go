@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wokealot/Silk/internal/pipeline"
@@ -33,6 +34,8 @@ type App struct {
 	iconBusy   bool
 	avatarFor  int64
 	latest     release
+	restart    atomic.Bool
+	updating   atomic.Bool
 	avatarURL  string
 	openWindow func()
 }
@@ -108,6 +111,7 @@ func (a *App) routes(mux *http.ServeMux) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	api.HandleFunc("POST /api/update", a.update)
 	api.HandleFunc("POST /api/forget", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.st.ForgetIDs(); err != nil {
 			fail(w, http.StatusInternalServerError, err.Error())
@@ -528,4 +532,48 @@ func (a *App) watchUpdates(every time.Duration) {
 		}
 		time.Sleep(every)
 	}
+}
+
+func (a *App) update(w http.ResponseWriter, r *http.Request) {
+	if run := a.srv.Current(); run != nil {
+		select {
+		case <-run.Done():
+		default:
+			fail(w, http.StatusConflict, "wait for the current run to finish first")
+			return
+		}
+	}
+
+	a.mu.Lock()
+	latest := a.latest
+	a.mu.Unlock()
+	if !newerVersion(latest.Tag, version) {
+		fail(w, http.StatusConflict, "you're already on the latest version")
+		return
+	}
+	if !a.updating.CompareAndSwap(false, true) {
+		fail(w, http.StatusConflict, "already updating")
+		return
+	}
+	defer a.updating.Store(false)
+
+	exe, err := os.Executable()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	if err := applyUpdate(ctx, latest, exe); err != nil {
+		fail(w, http.StatusBadGateway, "couldn't update: "+err.Error())
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+	a.restart.Store(true)
+	a.hub.publish("bye", struct{}{})
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		a.quit()
+	}()
 }

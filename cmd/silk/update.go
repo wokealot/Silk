@@ -2,18 +2,30 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 )
 
 const releasesAPI = "https://api.github.com"
 
+type asset struct {
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
+	Digest string `json:"digest"`
+}
+
 type release struct {
-	Tag string `json:"tag_name"`
-	URL string `json:"html_url"`
+	Tag    string  `json:"tag_name"`
+	URL    string  `json:"html_url"`
+	Assets []asset `json:"assets"`
 }
 
 func latestRelease(ctx context.Context, base string) (release, error) {
@@ -63,4 +75,73 @@ func newerVersion(latest, current string) bool {
 		}
 	}
 	return false
+}
+
+func download(ctx context.Context, a asset, to string) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", a.URL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download answered %d", resp.StatusCode)
+	}
+
+	f, err := os.OpenFile(to, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	hash := sha256.New()
+	_, err = io.Copy(io.MultiWriter(f, hash), resp.Body)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+
+	want, ok := strings.CutPrefix(a.Digest, "sha256:")
+	if ok && hex.EncodeToString(hash.Sum(nil)) != want {
+		return errors.New("the download doesn't match the release checksum")
+	}
+	return nil
+}
+
+func applyUpdate(ctx context.Context, r release, exe string) error {
+	var exeAsset *asset
+	for i := range r.Assets {
+		if r.Assets[i].Name == "Silk.exe" {
+			exeAsset = &r.Assets[i]
+		}
+	}
+	if exeAsset == nil {
+		return errors.New("this release has no Silk.exe")
+	}
+
+	next, old := exe+".new", exe+".old"
+	if err := download(ctx, *exeAsset, next); err != nil {
+		os.Remove(next)
+		return err
+	}
+	os.Remove(old)
+	if err := os.Rename(exe, old); err != nil {
+		os.Remove(next)
+		return err
+	}
+	if err := os.Rename(next, exe); err != nil {
+		os.Rename(old, exe)
+		return err
+	}
+	return nil
+}
+
+func cleanupOldExe() {
+	if exe, err := os.Executable(); err == nil {
+		os.Remove(exe + ".old")
+		os.Remove(exe + ".new")
+	}
 }

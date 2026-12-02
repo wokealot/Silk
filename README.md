@@ -17,7 +17,7 @@ Use it on assets you have the rights to, like your own uploads on an old account
 
 ## Download
 
-Get `Silk.exe` from the [latest release](https://github.com/wokealot/Silk/releases/latest). There's nothing to install, just run it. Silk opens in its own window and checks for new versions by itself.
+Get `Silk.exe` from the [latest release](https://github.com/wokealot/Silk/releases/latest). There's nothing to install, just run it. Silk opens in its own window, and when a new version is out you can update with one click from Settings. The Studio plugin updates along with it.
 
 ## Setup
 
