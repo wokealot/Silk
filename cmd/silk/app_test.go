@@ -1,0 +1,38 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/wokealot/Silk/internal/roblox"
+	"github.com/wokealot/Silk/internal/server"
+	"github.com/wokealot/Silk/internal/store"
+)
+
+func TestEveryPluginRouteReachesTheServer(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := roblox.New(roblox.DefaultHosts())
+	app := &App{st: st, client: client, srv: server.New(st, client, version, client.User), hub: newHub(), token: "t", dir: t.TempDir()}
+	mux := http.NewServeMux()
+	app.routes(mux)
+
+	for _, route := range []struct{ method, path string }{
+		{"GET", "/status"},
+		{"POST", "/runs"},
+		{"GET", "/runs/abc/results"},
+		{"POST", "/check"},
+	} {
+		req := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
+		req.Host = "127.0.0.1:38073"
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code == http.StatusNotFound && !strings.Contains(rec.Body.String(), "run") {
+			t.Errorf("%s %s is not routed to the plugin server (404)", route.method, route.path)
+		}
+	}
+}
