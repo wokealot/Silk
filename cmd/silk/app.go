@@ -106,13 +106,33 @@ func (a *App) routes(mux *http.ServeMux) {
 	for _, p := range []string{"/status", "/runs", "/runs/"} {
 		mux.Handle(p, pluginGuard(plugin))
 	}
+	mux.Handle("POST /handoff", pluginGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if run := a.srv.Current(); run != nil {
+			select {
+			case <-run.Done():
+			default:
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+		a.hub.publish("bye", struct{}{})
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			a.quit()
+		}()
+	})))
 	mux.Handle("POST /focus", pluginGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		if a.openWindow != nil {
 			go a.openWindow()
 		}
 	})))
-	mux.Handle("/", http.FileServerFS(frontendFS()))
+	files := http.FileServerFS(frontendFS())
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		files.ServeHTTP(w, r)
+	}))
 }
 
 func (a *App) currentQuota(force bool) *quotaView {

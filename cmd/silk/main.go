@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -49,24 +50,66 @@ func newToken() string {
 	return hex.EncodeToString(b)
 }
 
-func alreadyRunning(port int) bool {
-	c := &http.Client{Timeout: 2 * time.Second}
-	resp, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/status", port))
+func buildID() string {
+	path, err := os.Executable()
 	if err != nil {
-		return false
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
+}
+
+func alreadyRunning(port int, build string) (running bool, replaced bool) {
+	c := &http.Client{Timeout: 2 * time.Second}
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	resp, err := c.Get(base + "/status")
+	if err != nil {
+		return false, false
 	}
 	defer resp.Body.Close()
 	var s struct {
 		Version string `json:"version"`
+		Build   string `json:"build"`
 	}
 	if json.NewDecoder(resp.Body).Decode(&s) != nil || s.Version == "" {
-		return false
+		return false, false
 	}
-	focus, err := c.Post(fmt.Sprintf("http://127.0.0.1:%d/focus", port), "application/json", nil)
+	if build != "" && s.Build != build {
+		handoff, err := c.Post(base+"/handoff", "application/json", nil)
+		if err == nil {
+			handoff.Body.Close()
+			if handoff.StatusCode == http.StatusNoContent {
+				return true, true
+			}
+		}
+	}
+	focus, err := c.Post(base+"/focus", "application/json", nil)
 	if err == nil {
 		focus.Body.Close()
 	}
-	return true
+	return true, false
+}
+
+func listen(port int, build string) (net.Listener, bool) {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err == nil {
+		return ln, false
+	}
+	running, replaced := alreadyRunning(port, build)
+	if !replaced {
+		return nil, running
+	}
+	for range 30 {
+		time.Sleep(200 * time.Millisecond)
+		if ln, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			return ln, false
+		}
+	}
+	return nil, false
 }
 
 func main() {
@@ -85,9 +128,10 @@ func main() {
 		log.Println("settings:", err)
 	}
 
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", set.Port))
-	if err != nil {
-		if alreadyRunning(set.Port) {
+	build := buildID()
+	ln, running := listen(set.Port, build)
+	if ln == nil {
+		if running {
 			return
 		}
 		fatal(fmt.Sprintf("Port %d is taken by another program. Close it or change the port in %s.", set.Port, filepath.Join(dir, "settings.json")))
@@ -108,6 +152,7 @@ func main() {
 	app := &App{st: st, client: client, srv: srv, hub: newHub(), token: newToken(), dir: dir}
 	app.quit = func() { once.Do(func() { close(done) }) }
 	srv.OnRun = app.pump
+	srv.Build = build
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", set.Port, app.token)
 	app.openWindow = func() {

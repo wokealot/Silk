@@ -266,6 +266,10 @@ function connect() {
     state.app.run = ev.run;
     schedule();
   });
+  es.addEventListener("bye", () => {
+    es.close();
+    window.close();
+  });
   es.addEventListener("log", (e) => {
     addLog(JSON.parse(e.data));
   });

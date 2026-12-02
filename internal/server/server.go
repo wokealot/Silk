@@ -18,6 +18,7 @@ import (
 type Server struct {
 	Limits pipeline.Limits
 	OnRun  func(*pipeline.Run)
+	Build  string
 
 	st      *store.Store
 	api     pipeline.API
@@ -103,6 +104,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	u := s.user()
 	out := map[string]any{
 		"version": s.version,
+		"build":   s.Build,
 		"ready":   ready,
 		"reason":  why,
 		"user":    map[string]any{"id": u.ID, "name": u.Name},
