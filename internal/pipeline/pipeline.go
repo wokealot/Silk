@@ -143,6 +143,7 @@ type Item struct {
 	State     State     `json:"state"`
 	Reason    string    `json:"reason,omitempty"`
 	NewID     int64     `json:"newId,omitempty"`
+	Retry     bool      `json:"retry"`
 	WaitUntil time.Time `json:"waitUntil"`
 }
 
@@ -303,7 +304,7 @@ func (r *Run) FailedIDs() []int64 {
 	defer r.mu.Unlock()
 	var ids []int64
 	for _, it := range r.items {
-		if it.State == StateFailed {
+		if it.State == StateFailed && it.Retry {
 			ids = append(ids, it.ID)
 		}
 	}
@@ -361,7 +362,19 @@ func (r *Run) complete(it *item, newID int64) {
 	r.end(it, StateDone, "", newID)
 }
 
-func (r *Run) fail(it *item, reason string) { r.end(it, StateFailed, reason, 0) }
+func (r *Run) fail(it *item, reason string) { r.failWith(it, reason, true) }
+
+func (r *Run) failWith(it *item, reason string, retry bool) {
+	r.mu.Lock()
+	it.Retry = retry
+	r.mu.Unlock()
+	r.end(it, StateFailed, reason, 0)
+}
+
+func (r *Run) failErr(it *item, err error) {
+	reason, retry := explain(err)
+	r.failWith(it, reason, retry)
+}
 
 func (r *Run) skip(it *item, reason string) { r.end(it, StateSkipped, reason, 0) }
 
@@ -551,7 +564,7 @@ func (r *Run) run() {
 	spec, ok := assetTypes[r.cfg.AssetType]
 	if !ok {
 		for _, it := range r.items {
-			r.fail(it, "unsupported asset type "+r.cfg.AssetType)
+			r.failWith(it, "unsupported asset type "+r.cfg.AssetType, false)
 		}
 		return
 	}
@@ -642,7 +655,7 @@ func (r *Run) info(chunk []*item, typeIDs []int32, label string) []*item {
 	infos, bad, err := r.lookup(ids(chunk))
 	if err != nil {
 		for _, it := range chunk {
-			r.fail(it, "could not read asset info: "+err.Error())
+			r.failErr(it, err)
 		}
 		return nil
 	}
@@ -801,14 +814,14 @@ func (r *Run) transfer(it *item, url string) {
 		return
 	}
 	if err != nil {
-		r.fail(it, "download failed: "+err.Error())
+		r.failErr(it, err)
 		return
 	}
 
 	if spec.CloudType == "Decal" && it.info.TypeID == decalType {
 		if data, err = r.decalImage(ctx, it, data); err != nil {
 			if ctx.Err() == nil {
-				r.fail(it, "couldn't read the decal's image: "+err.Error())
+				r.failErr(it, err)
 			}
 			return
 		}
@@ -852,7 +865,7 @@ func (r *Run) transfer(it *item, url string) {
 		return
 	}
 	if err != nil {
-		r.fail(it, uploadReason(err))
+		r.failErr(it, err)
 		return
 	}
 
@@ -872,7 +885,7 @@ func (r *Run) transfer(it *item, url string) {
 			return
 		}
 		if err != nil {
-			r.fail(it, uploadReason(err))
+			r.failErr(it, err)
 			return
 		}
 	}
@@ -941,16 +954,6 @@ func (r *Run) uploadedImage(ctx context.Context, it *item, decalID int64) (int64
 	return 0, lastErr
 }
 
-func uploadReason(err error) string {
-	switch {
-	case errors.Is(err, roblox.ErrQuota):
-		return "audio upload quota reached for this month"
-	case errors.Is(err, roblox.ErrModerated):
-		return "name was moderated, even as [Censored]"
-	}
-	return "upload failed: " + err.Error()
-}
-
 func (r *Run) finish() {
 	r.mu.Lock()
 	if r.state != StateCancelled {
@@ -975,7 +978,7 @@ func (r *Run) finish() {
 	rec := store.RunRecord{ID: r.ID, AssetType: r.cfg.AssetType, PlaceID: r.cfg.PlaceID, Started: r.started, Ended: time.Now(), Pairs: append([]store.Pair(nil), r.pairs...)}
 	for _, it := range r.items {
 		if it.State == StateFailed {
-			rec.Failed = append(rec.Failed, store.Failure{ID: it.ID, Name: it.Name, Reason: it.Reason})
+			rec.Failed = append(rec.Failed, store.Failure{ID: it.ID, Name: it.Name, Reason: it.Reason, Retry: it.Retry})
 		}
 	}
 	r.emitRunLocked()

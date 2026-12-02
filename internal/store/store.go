@@ -26,6 +26,7 @@ type Failure struct {
 	ID     int64  `json:"id"`
 	Name   string `json:"name"`
 	Reason string `json:"reason"`
+	Retry  bool   `json:"retry"`
 }
 
 type RunRecord struct {

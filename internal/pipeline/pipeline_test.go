@@ -365,7 +365,7 @@ func TestQuotaFailsItem(t *testing.T) {
 	c.AssetType = "Sound"
 	r := Start(context.Background(), f, openStore(t), c)
 	snap := wait(t, r)
-	if snap.Failed != 1 || !strings.Contains(r.Items()[0].Reason, "quota") {
+	if snap.Failed != 1 || r.Items()[0].Reason != "Out of sound uploads this month" || r.Items()[0].Retry || len(r.FailedIDs()) != 0 {
 		t.Fatalf("snap %+v", snap)
 	}
 	if f.creates[0].AssetType != "Audio" || f.creates[0].ContentType != "audio/mpeg" {
