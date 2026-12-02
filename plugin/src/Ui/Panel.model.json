@@ -23,7 +23,7 @@
 	"children": [
 		{
 			"name": "Body",
-			"className": "Frame",
+			"className": "ScrollingFrame",
 			"properties": {
 				"Size": {
 					"UDim2": [
@@ -42,6 +42,30 @@
 				},
 				"BackgroundTransparency": {
 					"Float32": 1
+				},
+				"ScrollBarThickness": {
+					"Int32": 3
+				},
+				"CanvasSize": {
+					"UDim2": [
+						[
+							0,
+							0
+						],
+						[
+							0,
+							0
+						]
+					]
+				},
+				"AutomaticCanvasSize": {
+					"Enum": 2
+				},
+				"ScrollingDirection": {
+					"Enum": 2
+				},
+				"ScrollBarImageTransparency": {
+					"Float32": 0.5
 				}
 			},
 			"children": [
@@ -3441,7 +3465,7 @@
 							}
 						},
 						{
-							"name": "Remove",
+							"name": "Delete",
 							"className": "TextButton",
 							"properties": {
 								"Text": {
@@ -3653,7 +3677,7 @@
 							]
 						},
 						{
-							"name": "Name",
+							"name": "Label",
 							"className": "TextLabel",
 							"properties": {
 								"Text": {

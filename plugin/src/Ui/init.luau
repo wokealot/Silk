@@ -35,6 +35,19 @@ local ImageKinds = {
 }
 local DefaultKinds = { Decals = true, UI = true, Particles = true, Meshes = true, Sky = true }
 
+local ServiceNames = { "Workspace", "Lighting", "MaterialService", "ReplicatedFirst", "ReplicatedStorage", "ServerScriptService", "ServerStorage", "StarterGui", "StarterPack", "StarterPlayer", "SoundService", "Teams", "TextChatService" }
+
+local function PlaceRoots(): { Instance }
+	local Roots = {}
+	for _, Name in ServiceNames do
+		local Service = game:FindFirstChildOfClass(Name)
+		if Service then
+			table.insert(Roots, Service)
+		end
+	end
+	return Roots
+end
+
 local function Setting(Plugin : Plugin, Key : string, Default : any): any
 	local Value = Plugin:GetSetting(Key)
 	if Value == nil then
@@ -83,6 +96,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local Picked = Thread:Value({})
 	local FailedIds = Thread:Value({})
 	local LastPairs = Thread:Value({})
+	local Phase = Thread:Value({ Step = "", From = "" })
 
 	local Connection = Link.new(Setting(Plugin, "Port", 38073))
 	Cleaner:Add(Connection)
@@ -97,8 +111,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end)
 	end
 
-	local function Color(Key : string)
-		return Thread:Do(function(Grab)
+	local function Color(Key : string, Owner : any?)
+		return (Owner or Thread):Do(function(Grab)
 			return Grab(Palette)[Key]
 		end)
 	end
@@ -130,19 +144,54 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	end
 
 	local Scanning = false
+	local Dirty = false
+	local Counts = {}
+
+	local function ShowCounts()
+		local Current = Counts[AssetType:Get()]
+		if Current then
+			Stats:Set(Current)
+		end
+	end
+
 	local function Rescan()
 		if Scanning then
+			Dirty = true
 			return
 		end
 
 		Scanning = true
-		task.defer(function()
-			local Ok, _, Result = pcall(Scanner.Scan, AssetType:Get(), { game }, Sources:Get(), Classes(AssetType:Get()))
-			if Ok then
-				Stats:Set(Result)
-			end
+		task.spawn(function()
+			repeat
+				Dirty = false
+				local Ok, Result = pcall(Scanner.ScanAll, PlaceRoots(), Sources:Get(), Classes("Image"))
+				if Ok then
+					Counts = Result
+					ShowCounts()
+				else
+					warn(`[Silk] Scan failed: {Result}`)
+				end
+			until not Dirty
 			Scanning = false
 		end)
+	end
+
+	local Pending = false
+	local function Changed()
+		if Pending or not Widget.Enabled then
+			return
+		end
+
+		Pending = true
+		task.delay(2, function()
+			Pending = false
+			Rescan()
+		end)
+	end
+
+	for _, Service in PlaceRoots() do
+		Cleaner:Connect(Service.DescendantAdded, Changed)
+		Cleaner:Connect(Service.DescendantRemoving, Changed)
 	end
 
 	Thread:Configure(Root) {
@@ -161,7 +210,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Text = Thread:Do(function(Grab)
 			local Current = Grab(Status)
 			if not Current.Connected then
-				return "Silk isn't running"
+				return if Current.Problem and string.find(Current.Problem, "HTTP", 1, true) then "Turn on HTTP requests" else "Silk isn't running"
 			end
 			if not Current.Ready then
 				return "Silk needs setup"
@@ -199,7 +248,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 				AssetType:Set(Name)
 				Plugin:SetSetting("AssetType", Name)
-				Rescan()
+				ShowCounts()
 			end,
 		}
 	end
@@ -313,6 +362,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			return
 		end
 
+		Message:Set("")
 		for _, Place in Places:Get() do
 			if Place.Id == Id then
 				Message:Set("That place is already in the list.")
@@ -329,6 +379,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		local Next = table.clone(Places:Get())
 		table.insert(Next, { Id = Id, Name = Info.Name })
 		SavePlaces(Next)
+		Message:Set(`Added {Info.Name}.`)
 	end
 
 	Thread:Configure(Input.Add) {
@@ -360,17 +411,17 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			RowThread:Add(Row)
 			RowThread:Configure(Row.Label) {
 				Text = `{Place.Name} ({Place.Id})`,
-				TextColor3 = Color("Text"),
+				TextColor3 = Color("Text", RowThread),
 			}
-			RowThread:Configure(Row.Remove) {
-				TextColor3 = Color("Muted"),
+			RowThread:Configure(Row.Delete) {
+				TextColor3 = Color("Muted", RowThread),
 				Activated = function()
 					local Next = table.clone(Places:Get())
 					table.remove(Next, table.find(Next, Place) or Index)
 					SavePlaces(Next)
 				end,
 			}
-			Pointer(Row.Remove, RowThread)
+			Pointer(Row.Delete, RowThread)
 			Row.Parent = PlacesFrame.List
 		end
 	end)
@@ -383,9 +434,21 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		return Ids
 	end
 
+	local Starting = false
+
 	local function Begin(Found : Scanner.Found, Ids : { number }, Kind : string)
+		if Busy:Get() or Starting then
+			return
+		end
+
+		Starting = true
+		Phase:Set({ Step = "Starting", From = "All" })
+		ProgressLabel:Set("Starting")
 		local CreatorId, IsGroup = Owner()
 		if CreatorId == 0 then
+			Starting = false
+			Phase:Set({ Step = "", From = "" })
+			ProgressLabel:Set("Ready")
 			Message:Set("Couldn't tell who owns this place. Try again in a moment.")
 			return
 		end
@@ -399,7 +462,10 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			placeIds = PlaceIds(),
 			pluginVersion = Version,
 		})
+		Starting = false
+		Phase:Set({ Step = "", From = "" })
 		if not Started then
+			ProgressLabel:Set("Ready")
 			Message:Set(RunIdOrReason)
 			return
 		end
@@ -425,8 +491,10 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				end
 			end
 
-			Progress:Set(if Update.Total > 0 then Update.Handled / Update.Total else 1)
-			ProgressNumbers:Set(`{Update.Handled} / {Update.Total}`)
+			if Update.Total > 0 then
+				Progress:Set(Update.Handled / Update.Total)
+				ProgressNumbers:Set(`{Update.Handled} / {Update.Total}`)
+			end
 			ProgressLabel:Set(if Update.State == "Paused" then `Paused: {Update.Reason or "check Silk"}` else "Reuploading")
 
 			if not Update.Done then
@@ -434,6 +502,13 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			end
 
 			Busy:Set(false)
+			Rescan()
+			if Update.State == "Lost" then
+				ProgressLabel:Set("Stopped")
+				Message:Set(`Lost track of this run: {Update.Reason}. Swapped {Swapped} instances before that.`)
+				return
+			end
+
 			FailedIds:Set(Update.FailedIds)
 			ProgressLabel:Set(if Update.State == "Cancelled" then "Cancelled" else "Done")
 			Message:Set(if Update.Failed > 0
@@ -445,11 +520,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local LastFound: Scanner.Found = {}
 	local LastKind = "Animation"
 
-	local function Reupload(Roots : { Instance })
-		if Busy:Get() or Review:Get() then
-			return
-		end
-
+	local function Prepare(Roots : { Instance })
 		if game.PlaceId == 0 then
 			Message:Set("Publish this place first. Silk needs to know who owns it.")
 			return
@@ -469,6 +540,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 		local CreatorId, IsGroup = Owner()
 		Stats:Set(Result)
+		Phase:Set({ Step = "Checking", From = Phase:Get().From })
+		ProgressLabel:Set("Checking with Silk")
 		Message:Set(`Checking {#Ids} ids with Silk…`)
 
 		local Ok, ItemsOrReason = Connection:Check({
@@ -492,6 +565,25 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Message:Set("")
 		Picked:Set(Choice)
 		Review:Set({ Found = Found, Kind = Kind, Items = ItemsOrReason, Stats = Result })
+	end
+
+	local function Reupload(Roots : { Instance }, From : string)
+		if Busy:Get() or Starting or Review:Get() or Phase:Get().Step ~= "" then
+			return
+		end
+
+		Phase:Set({ Step = "Scanning", From = From })
+		ProgressLabel:Set("Scanning")
+		local Ok, Err = pcall(Prepare, Roots)
+		Phase:Set({ Step = "", From = "" })
+		if not Busy:Get() then
+			ProgressLabel:Set("Ready")
+		end
+
+		if not Ok then
+			warn(`[Silk] Reupload failed: {Err}`)
+			Message:Set(`Something went wrong: {Err}`)
+		end
 	end
 
 	local function PickedIds(): { number }
@@ -598,27 +690,27 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				end,
 			}
 			PreviewThread:Configure(Row.Check) {
-				BackgroundColor3 = Thread:Do(function(Get)
+				BackgroundColor3 = PreviewThread:Do(function(Get)
 					local Colors = Get(Palette)
 					return if On(Get) then Colors.Accent else Colors.Surface
 				end),
 			}
-			PreviewThread:Configure(Row.Check.Stroke) { Color = Color("Line") }
+			PreviewThread:Configure(Row.Check.Stroke) { Color = Color("Line", PreviewThread) }
 			PreviewThread:Configure(Row.Check.Tick) {
-				TextColor3 = Color("AccentInk"),
-				Visible = Thread:Do(On),
+				TextColor3 = Color("AccentInk", PreviewThread),
+				Visible = PreviewThread:Do(On),
 			}
-			PreviewThread:Configure(Row.Name) {
+			PreviewThread:Configure(Row.Label) {
 				Text = if Item.Name ~= "" then Item.Name else "Unknown",
-				TextColor3 = Thread:Do(function(Get)
+				TextColor3 = PreviewThread:Do(function(Get)
 					local Colors = Get(Palette)
 					return if On(Get) then Colors.Text else Colors.Faint
 				end),
 			}
-			PreviewThread:Configure(Row.Id) { Text = tostring(Item.Id), TextColor3 = Color("Faint") }
+			PreviewThread:Configure(Row.Id) { Text = tostring(Item.Id), TextColor3 = Color("Faint", PreviewThread) }
 			PreviewThread:Configure(Row.Tag) {
 				Text = Tags[Item.Status] or Item.Status,
-				TextColor3 = Color(if Wanted[Item.Status] then "Text" else "Muted"),
+				TextColor3 = Color(if Wanted[Item.Status] then "Text" else "Muted", PreviewThread),
 			}
 			Pointer(Row, PreviewThread)
 			Row.Parent = Preview.List
@@ -629,7 +721,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		BackgroundColor3 = Color("Base"),
 		TextColor3 = Color("Text"),
 		Visible = Thread:Do(function(Grab)
-			return not Grab(Busy) and #Grab(FailedIds) > 0
+			return not Grab(Busy) and Grab(Phase).Step == "" and #Grab(FailedIds) > 0
 		end),
 		Text = Thread:Do(function(Grab)
 			return `Retry {#Grab(FailedIds)} failed`
@@ -651,6 +743,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			return
 		end
 
+		LastPairs:Set({})
 		local Found = {}
 		local Reversed = {}
 		for _, Pair in Pairs do
@@ -663,8 +756,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			warn(`Silk couldn't undo {Problem}`)
 		end
 
-		LastPairs:Set({})
 		FailedIds:Set({})
+		Rescan()
 		Message:Set(`Put the old ids back on {Changed} instances.`)
 	end
 
@@ -672,7 +765,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		BackgroundColor3 = Color("Base"),
 		TextColor3 = Color("Text"),
 		Visible = Thread:Do(function(Grab)
-			return not Grab(Busy) and #Grab(LastPairs) > 0
+			return not Grab(Busy) and Grab(Phase).Step == "" and #Grab(LastPairs) > 0
 		end),
 		Activated = Undo,
 	}
@@ -686,7 +779,11 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end), Glide),
 		TextColor3 = Color("AccentInk"),
 		Text = Thread:Do(function(Grab)
-			return if Grab(Busy) then "Reuploading…" else "Reupload all"
+			local Current = Grab(Phase)
+			if Grab(Busy) then
+				return "Reuploading…"
+			end
+			return if Current.From == "All" then `{Current.Step}…` else "Reupload all"
 		end),
 		MouseEnter = function()
 			HoverAll:Set(true)
@@ -695,19 +792,23 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			HoverAll:Set(false)
 		end,
 		Activated = function()
-			Reupload({ game })
+			Reupload(PlaceRoots(), "All")
 		end,
 	}
 	Thread:Configure(Actions.Selected) {
 		BackgroundColor3 = Color("Base"),
 		TextColor3 = Color("Text"),
+		Text = Thread:Do(function(Grab)
+			local Current = Grab(Phase)
+			return if Current.From == "Selected" then `{Current.Step}…` else "Reupload selected"
+		end),
 		Activated = function()
 			local Chosen = Selection:Get()
 			if #Chosen == 0 then
 				Message:Set("Select something in the Explorer first.")
 				return
 			end
-			Reupload(Chosen)
+			Reupload(Chosen, "Selected")
 		end,
 	}
 	Thread:Configure(Actions.Selected.Stroke) { Color = Color("Line") }
@@ -717,7 +818,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	Thread:Configure(Bar.Numbers) { TextColor3 = Color("Text"), Text = ProgressNumbers }
 	Thread:Configure(Bar.Track) { BackgroundColor3 = Color("Line") }
 	Thread:Configure(Bar.Track.Fill) {
-		BackgroundColor3 = Color("Surface"),
+		BackgroundColor3 = Color("Accent"),
 		Size = Thread:Animation(Derived(function(Grab)
 			return UDim2.new(Grab(Progress), 0, 1, 0)
 		end), Glide),

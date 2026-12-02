@@ -36,3 +36,25 @@ func TestEveryPluginRouteReachesTheServer(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedPluginRequestsAreLogged(t *testing.T) {
+	st, _ := store.Open(t.TempDir())
+	client := roblox.New(roblox.DefaultHosts())
+	app := &App{st: st, client: client, srv: server.New(st, client, version, client.User), hub: newHub(), token: "t", dir: t.TempDir()}
+	mux := http.NewServeMux()
+	app.routes(mux)
+	events := app.hub.subscribe()
+
+	req := httptest.NewRequest("POST", "/check", strings.NewReader("{}"))
+	req.Host = "127.0.0.1:38073"
+	mux.ServeHTTP(httptest.NewRecorder(), req)
+
+	select {
+	case msg := <-events:
+		if !strings.Contains(string(msg), "plugin POST /check failed (401)") {
+			t.Fatalf("unexpected log %s", msg)
+		}
+	default:
+		t.Fatal("failed plugin request was not logged")
+	}
+}

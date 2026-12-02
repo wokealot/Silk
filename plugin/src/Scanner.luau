@@ -6,7 +6,7 @@ export type Found = { [number]: { Instance } }
 export type Stats = { Ids: number, Instances: number, Scripts: number }
 
 local function IsAssetId(Text : string): boolean
-	return #Text >= 7 and #Text <= 15
+	return #Text >= 7 and #Text <= 15 and string.sub(Text, 1, 1) ~= "0"
 end
 
 local function BestId(Text : string): number?
@@ -104,7 +104,7 @@ local function Scan(AssetType : AssetType, Roots : { Instance }, Sources : Sourc
 	local Wanted = Properties[AssetType]
 	local Found: Found = {}
 	local Stats: Stats = { Ids = 0, Instances = 0, Scripts = 0 }
-	local Visited = 0
+	local Budget = os.clock()
 
 	local function Visit(Item : Instance)
 		local Ids, IsScript = IdsOf(Item, Wanted, Sources, Classes)
@@ -117,9 +117,9 @@ local function Scan(AssetType : AssetType, Roots : { Instance }, Sources : Sourc
 			Stats.Scripts += if IsScript then 1 else 0
 		end
 
-		Visited += 1
-		if Visited % 4000 == 0 then
+		if os.clock() - Budget > 0.004 then
 			task.wait()
+			Budget = os.clock()
 		end
 	end
 
@@ -140,8 +140,71 @@ local function Scan(AssetType : AssetType, Roots : { Instance }, Sources : Sourc
 	return Found, Stats
 end
 
+local function ScanAll(Roots : { Instance }, Sources : Sources, Classes : { [string]: boolean }?): { [string]: Stats }
+	local Shared: { [number]: boolean } = {}
+	local Typed: { [string]: { [number]: boolean } } = {}
+	local Totals: { [string]: Stats } = {}
+	local Budget = os.clock()
+
+	for AssetType in Properties do
+		Typed[AssetType] = {}
+		Totals[AssetType] = { Ids = 0, Instances = 0, Scripts = 0 }
+	end
+
+	local function Visit(Item : Instance)
+		for AssetType, Wanted in Properties do
+			local Names = Wanted[Item.ClassName]
+			if Names and not (AssetType == "Image" and Classes and not Classes[Item.ClassName]) then
+				local Ids = PropertyIds(Item, Names)
+				for _, Id in Ids do
+					Typed[AssetType][Id] = true
+				end
+				Totals[AssetType].Instances += if #Ids > 0 then 1 else 0
+			end
+		end
+
+		local Ids, IsScript = IdsOf(Item, {}, Sources)
+		for _, Id in Ids do
+			Shared[Id] = true
+		end
+		if #Ids > 0 then
+			for _, Total in Totals do
+				Total.Instances += 1
+				Total.Scripts += if IsScript then 1 else 0
+			end
+		end
+
+		if os.clock() - Budget > 0.004 then
+			task.wait()
+			Budget = os.clock()
+		end
+	end
+
+	for _, Root in Roots do
+		if Root ~= game then
+			Visit(Root)
+		end
+
+		for _, Item in Root:GetDescendants() do
+			Visit(Item)
+		end
+	end
+
+	for AssetType, Ids in Typed do
+		for Id in Shared do
+			Ids[Id] = true
+		end
+		for _ in Ids do
+			Totals[AssetType].Ids += 1
+		end
+	end
+
+	return Totals
+end
+
 return table.freeze({
 	Scan = Scan,
+	ScanAll = ScanAll,
 	BestId = BestId,
 	AllIds = AllIds,
 })

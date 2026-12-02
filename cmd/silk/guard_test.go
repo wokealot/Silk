@@ -113,13 +113,3 @@ func TestInstallPlugin(t *testing.T) {
 		t.Fatal("not installed")
 	}
 }
-
-func TestPluginWithIcon(t *testing.T) {
-	b := string(pluginWithIcon(123456789))
-	if !strings.Contains(b, `"rbxassetid://123456789"`) || strings.Contains(b, `"rbxassetid://0"`) {
-		t.Fatal("icon id not written")
-	}
-	if string(pluginWithIcon(0)) != string(pluginFile) {
-		t.Fatal("zero icon changed the plugin")
-	}
-}

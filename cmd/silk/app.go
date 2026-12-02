@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,7 +33,6 @@ type App struct {
 	viewers    int
 	lastSeen   time.Time
 	everSeen   bool
-	iconBusy   bool
 	avatarFor  int64
 	latest     release
 	restart    atomic.Bool
@@ -86,13 +87,11 @@ func (a *App) routes(mux *http.ServeMux) {
 	api.HandleFunc("POST /api/key", a.saveUserKey)
 	api.HandleFunc("POST /api/port", a.setPort)
 	api.HandleFunc("POST /api/plugin/install", func(w http.ResponseWriter, r *http.Request) {
-		set, _ := a.st.LoadSettings()
-		if err := installPlugin(pluginsDir(), pluginWithIcon(set.IconID)); err != nil {
+		if err := installPlugin(pluginsDir(), pluginFile); err != nil {
 			fail(w, http.StatusInternalServerError, "couldn't write the plugin: "+err.Error())
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-		go a.ensureIcon()
 	})
 	api.HandleFunc("POST /api/plugin/open", func(w http.ResponseWriter, r *http.Request) {
 		os.MkdirAll(pluginsDir(), 0o755)
@@ -133,7 +132,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	})
 	mux.Handle("/api/", uiGuard(a.token, api))
 
-	plugin := a.srv.Handler()
+	plugin := a.logFailures(a.srv.Handler())
 	for _, p := range []string{"/status", "/runs", "/runs/", "/check"} {
 		mux.Handle(p, pluginGuard(plugin))
 	}
@@ -351,7 +350,6 @@ func (a *App) saveUserKey(w http.ResponseWriter, r *http.Request) {
 	a.currentQuota(true)
 	w.WriteHeader(http.StatusNoContent)
 	go a.broadcastState()
-	go a.ensureIcon()
 }
 
 func (a *App) resumeIfKeyPause() {
@@ -434,51 +432,18 @@ func (a *App) export(w http.ResponseWriter, r *http.Request) {
 	fail(w, http.StatusNotFound, "run not found")
 }
 
-func (a *App) ensureIcon() {
-	a.mu.Lock()
-	if a.iconBusy {
-		a.mu.Unlock()
-		return
-	}
-	a.iconBusy = true
-	a.mu.Unlock()
-	defer func() {
-		a.mu.Lock()
-		a.iconBusy = false
-		a.mu.Unlock()
-	}()
-
-	set, _ := a.st.LoadSettings()
-	u := a.client.User()
-	if (set.IconID != 0 && set.IconSum == iconSum()) || set.UserKey == "" || u.ID == 0 {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-	defer cancel()
-	id, err := uploadIcon(ctx, a.client, set.UserKey, u.ID)
-	if err != nil {
-		a.hub.publish("log", pipeline.Event{Kind: "log", Level: "warn", Log: "couldn't upload the plugin icon: " + err.Error()})
-		return
-	}
-	set, _ = a.st.LoadSettings()
-	set.IconID, set.IconSum = id, iconSum()
-	a.st.SaveSettings(set)
-	if pluginPresent(pluginsDir()) {
-		installPlugin(pluginsDir(), pluginWithIcon(id))
-	}
-	a.broadcastState()
-}
-
 func (a *App) pump(run *pipeline.Run) {
 	a.broadcastState()
 	for {
 		select {
 		case e := <-run.Events:
+			logEvent(e)
 			a.hub.publish(e.Kind, e)
 		case <-run.Done():
 			for {
 				select {
 				case e := <-run.Events:
+					logEvent(e)
 					a.hub.publish(e.Kind, e)
 				default:
 					a.broadcastState()
@@ -576,4 +541,52 @@ func (a *App) update(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(300 * time.Millisecond)
 		a.quit()
 	}()
+}
+
+type recorder struct {
+	http.ResponseWriter
+	code int
+	body []byte
+}
+
+func (r *recorder) WriteHeader(code int) {
+	r.code = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	if r.code >= 400 && len(r.body) < 1024 {
+		r.body = append(r.body, b...)
+	}
+	return r.ResponseWriter.Write(b)
+}
+
+func (a *App) logFailures(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &recorder{ResponseWriter: w, code: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		if rec.code < 400 {
+			return
+		}
+
+		why := strings.TrimSpace(string(rec.body))
+		var body struct {
+			Reason string `json:"reason"`
+		}
+		if json.Unmarshal(rec.body, &body) == nil && body.Reason != "" {
+			why = body.Reason
+		}
+		msg := fmt.Sprintf("plugin %s %s failed (%d): %s", r.Method, r.URL.Path, rec.code, why)
+		log.Println(msg)
+		a.hub.publish("log", pipeline.Event{Kind: "log", Level: "warn", Log: msg})
+	})
+}
+
+func logEvent(e pipeline.Event) {
+	switch {
+	case e.Kind == "log" && e.Log != "":
+		log.Printf("%s: %s", e.Level, e.Log)
+	case e.Item != nil && e.Item.State == pipeline.StateFailed:
+		log.Printf("failed %d (%s): %s", e.Item.ID, e.Item.Name, e.Item.Reason)
+	}
 }

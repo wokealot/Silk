@@ -1,6 +1,6 @@
 local HttpService = game:GetService("HttpService")
 
-export type Status = { Connected: boolean, Ready: boolean, Reason: string?, User: string?, Version: string? }
+export type Status = { Connected: boolean, Ready: boolean, Reason: string?, Problem: string?, User: string?, Version: string? }
 export type Progress = { Pairs: { { OldId: number, NewId: number } }, Total: number, Handled: number, Failed: number, FailedIds: { number }, State: string, Reason: string?, Done: boolean }
 export type CheckItem = { Id: number, Name: string, Status: string }
 
@@ -24,7 +24,7 @@ function Link.new(Port : number): Link
 	return setmetatable({ Port = Port, Threads = {}, Stopped = false }, Link)
 end
 
-function Link.Request(self : Link, Method : string, Path : string, Body : any?): (boolean, number, any)
+function Link.Request(self : Link, Method : string, Path : string, Body : any?): (boolean, number, any, string?)
 	local Ok, Response = pcall(HttpService.RequestAsync, HttpService, {
 		Url = `http://127.0.0.1:{self.Port}{Path}`,
 		Method = Method,
@@ -33,7 +33,7 @@ function Link.Request(self : Link, Method : string, Path : string, Body : any?):
 	})
 
 	if not Ok then
-		return false, 0, nil
+		return false, 0, nil, tostring(Response)
 	end
 
 	local Decoded = nil
@@ -41,7 +41,30 @@ function Link.Request(self : Link, Method : string, Path : string, Body : any?):
 		Decoded = HttpService:JSONDecode(Response.Body)
 	end)
 
-	return Response.Success, Response.StatusCode, Decoded
+	return Response.Success, Response.StatusCode, Decoded, nil
+end
+
+local function Explain(Code : number, Data : any, Err : string?): string
+	if Err and string.find(Err, "not enabled", 1, true) then
+		return "HTTP requests are off for this place. Turn on Allow HTTP Requests in Game Settings > Security"
+	end
+
+	if Code == 0 then
+		return "Silk isn't running, open Silk.exe first"
+	end
+
+	if Data and Data.reason and Data.reason ~= "" then
+		return Data.reason
+	end
+
+	return Reasons[Code] or `Silk answered with {Code}`
+end
+
+local function Report(Method : string, Path : string, Code : number, Data : any, Err : string?): string
+	local Why = Explain(Code, Data, Err)
+	local Detail = if Err then ` ({Err})` elseif Code ~= 0 then ` (HTTP {Code})` else ""
+	warn(`[Silk] {Method} {string.match(Path, "^[^?]+")} failed: {Why}{Detail}`)
+	return Why
 end
 
 function Link.Spawn(self : Link, Callback : () -> ())
@@ -51,7 +74,7 @@ end
 function Link.Watch(self : Link, OnStatus : (Status) -> ())
 	self:Spawn(function()
 		while not self.Stopped do
-			local Ok, _, Data = self:Request("GET", "/status")
+			local Ok, Code, Data, Err = self:Request("GET", "/status")
 			if Ok and Data then
 				OnStatus({
 					Connected = true,
@@ -61,7 +84,7 @@ function Link.Watch(self : Link, OnStatus : (Status) -> ())
 					Version = Data.version,
 				})
 			else
-				OnStatus({ Connected = false, Ready = false })
+				OnStatus({ Connected = false, Ready = false, Problem = Explain(Code, Data, Err) })
 			end
 
 			task.wait(1)
@@ -70,20 +93,16 @@ function Link.Watch(self : Link, OnStatus : (Status) -> ())
 end
 
 function Link.Start(self : Link, Body : { [string]: any }): (boolean, string)
-	local Ok, Code, Data = self:Request("POST", "/runs", Body)
+	local Ok, Code, Data, Err = self:Request("POST", "/runs", Body)
 	if Ok and Data and Data.id then
 		return true, Data.id
 	end
 
-	if Code == 0 then
-		return false, "Silk isn't running, open Silk.exe first"
-	end
-
-	return false, (Data and Data.reason) or Reasons[Code] or `Silk answered with {Code}`
+	return false, Report("POST", "/runs", Code, Data, Err)
 end
 
 function Link.Check(self : Link, Body : { [string]: any }): (boolean, any)
-	local Ok, Code, Data = self:Request("POST", "/check", Body)
+	local Ok, Code, Data, Err = self:Request("POST", "/check", Body)
 	if Ok and Data and Data.items then
 		local Items: { CheckItem } = {}
 		for _, Item in Data.items do
@@ -92,20 +111,29 @@ function Link.Check(self : Link, Body : { [string]: any }): (boolean, any)
 		return true, Items
 	end
 
-	if Code == 0 then
-		return false, "Silk isn't running, open Silk.exe first"
-	end
-
-	return false, (Data and Data.reason) or Reasons[Code] or `Silk answered with {Code}`
+	return false, Report("POST", "/check", Code, Data, Err)
 end
 
 function Link.Follow(self : Link, RunId : string, OnProgress : (Progress) -> ())
 	self:Spawn(function()
 		local Cursor = 0
+		local Misses = 0
 
 		while not self.Stopped do
-			local Ok, _, Data = self:Request("GET", `/runs/{RunId}/results?after={Cursor}`)
+			local Path = `/runs/{RunId}/results?after={Cursor}`
+			local Ok, Code, Data, Err = self:Request("GET", Path)
+			if not Ok then
+				Misses += 1
+				if Misses == 5 then
+					OnProgress({ Pairs = {}, Total = 0, Handled = 0, Failed = 0, FailedIds = {}, State = if Code == 404 then "Lost" else "Paused", Reason = Report("GET", Path, Code, Data, Err), Done = Code == 404 })
+					if Code == 404 then
+						return
+					end
+				end
+			end
+
 			if Ok and Data then
+				Misses = 0
 				local Pairs = {}
 				for _, Pair in Data.pairs do
 					table.insert(Pairs, { OldId = Pair.oldId, NewId = Pair.newId })

@@ -12,7 +12,7 @@ local Version = "1.0.0"
 
 local Cleaner = Trove.new()
 local Toolbar = plugin:CreateToolbar("Silk")
-local Button = Toolbar:CreateButton("Silk", "Open the Silk panel", "rbxassetid://0")
+local Button = Toolbar:CreateButton("Silk", "Open the Silk panel", "rbxassetid://122444278167847")
 local Widget = plugin:CreateDockWidgetPluginGuiAsync("Silk", DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Right, false, false, 330, 640, 300, 560))
 
 Widget.Title = "Silk"

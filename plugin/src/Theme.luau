@@ -29,9 +29,9 @@ local Dark: Palette = {
 	Ok = Color3.fromHex("8fdcb0"),
 	Bad = Color3.fromHex("ff8f8f"),
 	Wait = Color3.fromHex("f2c879"),
-	SheenA = Color3.fromHex("c9c0ff"),
-	SheenB = Color3.fromHex("ffd6e8"),
-	SheenC = Color3.fromHex("c2f0ff"),
+	SheenA = Color3.fromHex("ffffff"),
+	SheenB = Color3.fromHex("b4b4ba"),
+	SheenC = Color3.fromHex("ffffff"),
 }
 
 local Light: Palette = {
@@ -47,9 +47,9 @@ local Light: Palette = {
 	Ok = Color3.fromHex("138a55"),
 	Bad = Color3.fromHex("c62f3f"),
 	Wait = Color3.fromHex("a36508"),
-	SheenA = Color3.fromHex("8f7ff2"),
-	SheenB = Color3.fromHex("ec86b6"),
-	SheenC = Color3.fromHex("4cb9e2"),
+	SheenA = Color3.fromHex("ffffff"),
+	SheenB = Color3.fromHex("ffffff"),
+	SheenC = Color3.fromHex("ffffff"),
 }
 
 local function Current(): Palette

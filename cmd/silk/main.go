@@ -148,7 +148,7 @@ func main() {
 	}
 
 	cleanupOldExe()
-	syncPlugin(pluginsDir(), pluginWithIcon(set.IconID))
+	syncPlugin(pluginsDir(), pluginFile)
 
 	srv := server.New(st, client, version, client.User)
 	var once sync.Once
