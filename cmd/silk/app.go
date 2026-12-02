@@ -391,7 +391,7 @@ func (a *App) ensureIcon() {
 
 	set, _ := a.st.LoadSettings()
 	u := a.client.User()
-	if set.IconID != 0 || set.UserKey == "" || u.ID == 0 {
+	if (set.IconID != 0 && set.IconSum == iconSum()) || set.UserKey == "" || u.ID == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
@@ -402,7 +402,7 @@ func (a *App) ensureIcon() {
 		return
 	}
 	set, _ = a.st.LoadSettings()
-	set.IconID = id
+	set.IconID, set.IconSum = id, iconSum()
 	a.st.SaveSettings(set)
 	if pluginPresent(pluginsDir()) {
 		installPlugin(pluginsDir(), pluginWithIcon(id))

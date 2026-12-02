@@ -1,12 +1,6 @@
-local MeshClasses = { "MeshPart", "SpecialMesh", "FileMesh", "CharacterMesh" }
+local Properties = require(script.Parent.Properties)
 
-local Classes = {
-	Animation = { "Animation" },
-	Sound = { "Sound" },
-	Mesh = MeshClasses,
-}
-
-export type AssetType = "Animation" | "Sound" | "Mesh"
+export type AssetType = "Animation" | "Sound" | "Mesh" | "Image"
 export type Sources = { Scripts: boolean, Strings: boolean, Numbers: boolean }
 export type Found = { [number]: { Instance } }
 export type Stats = { Ids: number, Instances: number, Scripts: number }
@@ -41,30 +35,34 @@ local function AllIds(Text : string): { number }
 	return Ids
 end
 
-local function ReadUri(Item : Instance): string?
-	if Item:IsA("Animation") then
-		return Item.AnimationContent.Uri or Item.AnimationId
-	elseif Item:IsA("Sound") then
-		return Item.AudioContent.Uri or Item.SoundId
-	elseif Item:IsA("MeshPart") then
-		return Item.MeshId
-	elseif Item:IsA("FileMesh") then
-		return Item.MeshContent.Uri or Item.MeshId
+local function NumberId(Value : number): number?
+	if Value % 1 ~= 0 or Value <= 0 or not IsAssetId(string.format("%d", Value)) then
+		return nil
 	end
 
-	return nil
+	return Value
 end
 
-local function IdsOf(Item : Instance, Wanted : { [string]: boolean }, Sources : Sources): ({ number }, boolean)
-	if Wanted[Item.ClassName] then
-		if Item:IsA("CharacterMesh") then
-			local Id = Item.MeshId
-			return if IsAssetId(string.format("%d", Id)) then { Id } else {}, false
-		end
+local function PropertyIds(Item : Instance, Names : { string }): { number }
+	local Ids = {}
 
-		local Uri = ReadUri(Item)
-		local Id = Uri and BestId(Uri)
-		return if Id then { Id } else {}, false
+	for _, Name in Names do
+		local Ok, Value = pcall(function()
+			return (Item :: any)[Name]
+		end)
+		local Id = if not Ok then nil elseif typeof(Value) == "number" then NumberId(Value) elseif typeof(Value) == "string" then BestId(Value) else nil
+		if Id and not table.find(Ids, Id) then
+			table.insert(Ids, Id)
+		end
+	end
+
+	return Ids
+end
+
+local function IdsOf(Item : Instance, Wanted : { [string]: { string } }, Sources : Sources): ({ number }, boolean)
+	local Names = Wanted[Item.ClassName]
+	if Names then
+		return PropertyIds(Item, Names), false
 	end
 
 	if Sources.Scripts and Item:IsA("LuaSourceContainer") then
@@ -79,10 +77,8 @@ local function IdsOf(Item : Instance, Wanted : { [string]: boolean }, Sources : 
 	end
 
 	if Sources.Numbers and (Item:IsA("NumberValue") or Item:IsA("IntValue")) then
-		local Value = (Item :: NumberValue).Value
-		if Value % 1 == 0 and Value > 0 and IsAssetId(string.format("%d", Value)) then
-			return { Value }, false
-		end
+		local Id = NumberId((Item :: NumberValue).Value)
+		return if Id then { Id } else {}, false
 	end
 
 	return {}, false
@@ -101,11 +97,7 @@ local function Add(Found : Found, Id : number, Item : Instance)
 end
 
 local function Scan(AssetType : AssetType, Roots : { Instance }, Sources : Sources): (Found, Stats)
-	local Wanted = {}
-	for _, ClassName in Classes[AssetType] do
-		Wanted[ClassName] = true
-	end
-
+	local Wanted = Properties[AssetType]
 	local Found: Found = {}
 	local Stats: Stats = { Ids = 0, Instances = 0, Scripts = 0 }
 	local Visited = 0

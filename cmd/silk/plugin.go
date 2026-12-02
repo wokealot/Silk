@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -83,4 +85,9 @@ func uploadIcon(ctx context.Context, c *roblox.Client, key string, userID int64)
 		time.Sleep(3 * time.Second)
 	}
 	return 0, errors.New("icon is still being reviewed by Roblox")
+}
+
+func iconSum() string {
+	sum := sha256.Sum256(iconPNG)
+	return hex.EncodeToString(sum[:8])
 }

@@ -2,6 +2,8 @@ local AssetService = game:GetService("AssetService")
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local ScriptEditorService = game:GetService("ScriptEditorService")
 
+local Properties = require(script.Parent.Properties)
+
 export type Pair = { OldId: number, NewId: number }
 
 local function Digits(Id : number): string
@@ -22,23 +24,40 @@ local function SwapMeshPart(Part : MeshPart, NewId : number)
 	Temp:Destroy()
 end
 
-local function SwapInstance(Item : Instance, OldId : number, NewId : number)
-	if Item:IsA("Animation") then
-		Item.AnimationContent = Content.fromUri(ReplaceToken(Item.AnimationContent.Uri or Item.AnimationId, OldId, NewId))
-	elseif Item:IsA("Sound") then
-		Item.AudioContent = Content.fromUri(ReplaceToken(Item.AudioContent.Uri or Item.SoundId, OldId, NewId))
-	elseif Item:IsA("MeshPart") then
+local function SwapProperty(Item : Instance, Name : string, OldId : number, NewId : number)
+	local Value = (Item :: any)[Name]
+	if typeof(Value) == "number" then
+		if Value == OldId then
+			(Item :: any)[Name] = NewId
+		end
+		return
+	end
+
+	if typeof(Value) ~= "string" or not string.find(Value, Digits(OldId), 1, true) then
+		return
+	end
+
+	if Item:IsA("MeshPart") and Name == "MeshId" then
 		SwapMeshPart(Item, NewId)
-	elseif Item:IsA("CharacterMesh") then
-		Item.MeshId = NewId
-	elseif Item:IsA("FileMesh") then
-		Item.MeshContent = Content.fromUri(ReplaceToken(Item.MeshContent.Uri or Item.MeshId, OldId, NewId))
-	elseif Item:IsA("StringValue") then
+		return
+	end
+
+	(Item :: any)[Name] = ReplaceToken(Value, OldId, NewId)
+end
+
+local function SwapInstance(Item : Instance, AssetType : string, OldId : number, NewId : number)
+	local Names = Properties[AssetType][Item.ClassName]
+	if Names then
+		for _, Name in Names do
+			SwapProperty(Item, Name, OldId, NewId)
+		end
+		return
+	end
+
+	if Item:IsA("StringValue") then
 		Item.Value = ReplaceToken(Item.Value, OldId, NewId)
 	elseif Item:IsA("NumberValue") or Item:IsA("IntValue") then
-		if (Item :: NumberValue).Value == OldId then
-			(Item :: NumberValue).Value = NewId
-		end
+		SwapProperty(Item, "Value", OldId, NewId)
 	end
 end
 
@@ -51,7 +70,7 @@ local function SwapScript(Item : LuaSourceContainer, Pairs : { Pair })
 	end)
 end
 
-local function Swap(Found : { [number]: { Instance } }, Pairs : { Pair }): (number, { string })
+local function Swap(Found : { [number]: { Instance } }, AssetType : string, Pairs : { Pair }): (number, { string })
 	local Scripts: { [LuaSourceContainer]: { Pair } } = {}
 	local Problems = {}
 	local Changed = 0
@@ -76,7 +95,7 @@ local function Swap(Found : { [number]: { Instance } }, Pairs : { Pair }): (numb
 			end
 
 			Try(function()
-				SwapInstance(Item, Pair.OldId, Pair.NewId)
+				SwapInstance(Item, AssetType, Pair.OldId, Pair.NewId)
 			end, Item)
 
 			if Changed % 50 == 0 then

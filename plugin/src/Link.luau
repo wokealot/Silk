@@ -1,7 +1,8 @@
 local HttpService = game:GetService("HttpService")
 
 export type Status = { Connected: boolean, Ready: boolean, Reason: string?, User: string?, Version: string? }
-export type Progress = { Pairs: { { OldId: number, NewId: number } }, Total: number, Handled: number, Failed: number, State: string, Reason: string?, Done: boolean }
+export type Progress = { Pairs: { { OldId: number, NewId: number } }, Total: number, Handled: number, Failed: number, FailedIds: { number }, State: string, Reason: string?, Done: boolean }
+export type CheckItem = { Id: number, Name: string, Status: string }
 
 local Link = {}
 Link.__index = Link
@@ -80,6 +81,23 @@ function Link.Start(self : Link, Body : { [string]: any }): (boolean, string)
 	return false, (Data and Data.reason) or Reasons[Code] or `Silk answered with {Code}`
 end
 
+function Link.Check(self : Link, Body : { [string]: any }): (boolean, any)
+	local Ok, Code, Data = self:Request("POST", "/check", Body)
+	if Ok and Data and Data.items then
+		local Items: { CheckItem } = {}
+		for _, Item in Data.items do
+			table.insert(Items, { Id = Item.id, Name = Item.name, Status = Item.status })
+		end
+		return true, Items
+	end
+
+	if Code == 0 then
+		return false, "Silk isn't running, open Silk.exe first"
+	end
+
+	return false, (Data and Data.reason) or Reasons[Code] or `Silk answered with {Code}`
+end
+
 function Link.Follow(self : Link, RunId : string, OnProgress : (Progress) -> ())
 	self:Spawn(function()
 		local Cursor = 0
@@ -98,6 +116,7 @@ function Link.Follow(self : Link, RunId : string, OnProgress : (Progress) -> ())
 					Total = Data.total,
 					Handled = Data.handled,
 					Failed = Data.failed,
+					FailedIds = Data.failedIds or {},
 					State = Data.state,
 					Reason = if Data.reason ~= "" then Data.reason else nil,
 					Done = Data.done,

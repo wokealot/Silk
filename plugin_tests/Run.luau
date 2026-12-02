@@ -1,18 +1,44 @@
+local Box = Instance.new("Folder")
 local function Mod(Name, Source)
 	local M = Instance.new("ModuleScript")
 	M.Name = Name
 	M.Source = Source
-	return require(M)
+	M.Parent = Box
+	return M
 end
-local Scanner = Mod("Scanner", [==[local MeshClasses = { "MeshPart", "SpecialMesh", "FileMesh", "CharacterMesh" }
+local PropertiesModule = Mod("Properties", [==[local Sky = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp", "SunTextureId", "MoonTextureId" }
 
-local Classes = {
-	Animation = { "Animation" },
-	Sound = { "Sound" },
-	Mesh = MeshClasses,
-}
+return table.freeze({
+	Animation = {
+		Animation = { "AnimationId" },
+	},
+	Sound = {
+		Sound = { "SoundId" },
+	},
+	Mesh = {
+		MeshPart = { "MeshId" },
+		SpecialMesh = { "MeshId" },
+		FileMesh = { "MeshId" },
+		CharacterMesh = { "MeshId" },
+	},
+	Image = {
+		Decal = { "Texture" },
+		Texture = { "Texture" },
+		ImageLabel = { "Image" },
+		ImageButton = { "Image" },
+		ParticleEmitter = { "Texture" },
+		Beam = { "Texture" },
+		Trail = { "Texture" },
+		MeshPart = { "TextureID" },
+		SpecialMesh = { "TextureId" },
+		FileMesh = { "TextureId" },
+		Sky = Sky,
+	},
+})
+]==])
+local ScannerModule = Mod("Scanner", [==[local Properties = require(script.Parent.Properties)
 
-export type AssetType = "Animation" | "Sound" | "Mesh"
+export type AssetType = "Animation" | "Sound" | "Mesh" | "Image"
 export type Sources = { Scripts: boolean, Strings: boolean, Numbers: boolean }
 export type Found = { [number]: { Instance } }
 export type Stats = { Ids: number, Instances: number, Scripts: number }
@@ -47,30 +73,34 @@ local function AllIds(Text : string): { number }
 	return Ids
 end
 
-local function ReadUri(Item : Instance): string?
-	if Item:IsA("Animation") then
-		return Item.AnimationContent.Uri or Item.AnimationId
-	elseif Item:IsA("Sound") then
-		return Item.AudioContent.Uri or Item.SoundId
-	elseif Item:IsA("MeshPart") then
-		return Item.MeshId
-	elseif Item:IsA("FileMesh") then
-		return Item.MeshContent.Uri or Item.MeshId
+local function NumberId(Value : number): number?
+	if Value % 1 ~= 0 or Value <= 0 or not IsAssetId(string.format("%d", Value)) then
+		return nil
 	end
 
-	return nil
+	return Value
 end
 
-local function IdsOf(Item : Instance, Wanted : { [string]: boolean }, Sources : Sources): ({ number }, boolean)
-	if Wanted[Item.ClassName] then
-		if Item:IsA("CharacterMesh") then
-			local Id = Item.MeshId
-			return if IsAssetId(string.format("%d", Id)) then { Id } else {}, false
-		end
+local function PropertyIds(Item : Instance, Names : { string }): { number }
+	local Ids = {}
 
-		local Uri = ReadUri(Item)
-		local Id = Uri and BestId(Uri)
-		return if Id then { Id } else {}, false
+	for _, Name in Names do
+		local Ok, Value = pcall(function()
+			return (Item :: any)[Name]
+		end)
+		local Id = if not Ok then nil elseif typeof(Value) == "number" then NumberId(Value) elseif typeof(Value) == "string" then BestId(Value) else nil
+		if Id and not table.find(Ids, Id) then
+			table.insert(Ids, Id)
+		end
+	end
+
+	return Ids
+end
+
+local function IdsOf(Item : Instance, Wanted : { [string]: { string } }, Sources : Sources): ({ number }, boolean)
+	local Names = Wanted[Item.ClassName]
+	if Names then
+		return PropertyIds(Item, Names), false
 	end
 
 	if Sources.Scripts and Item:IsA("LuaSourceContainer") then
@@ -85,10 +115,8 @@ local function IdsOf(Item : Instance, Wanted : { [string]: boolean }, Sources : 
 	end
 
 	if Sources.Numbers and (Item:IsA("NumberValue") or Item:IsA("IntValue")) then
-		local Value = (Item :: NumberValue).Value
-		if Value % 1 == 0 and Value > 0 and IsAssetId(string.format("%d", Value)) then
-			return { Value }, false
-		end
+		local Id = NumberId((Item :: NumberValue).Value)
+		return if Id then { Id } else {}, false
 	end
 
 	return {}, false
@@ -107,11 +135,7 @@ local function Add(Found : Found, Id : number, Item : Instance)
 end
 
 local function Scan(AssetType : AssetType, Roots : { Instance }, Sources : Sources): (Found, Stats)
-	local Wanted = {}
-	for _, ClassName in Classes[AssetType] do
-		Wanted[ClassName] = true
-	end
-
+	local Wanted = Properties[AssetType]
 	local Found: Found = {}
 	local Stats: Stats = { Ids = 0, Instances = 0, Scripts = 0 }
 	local Visited = 0
@@ -156,9 +180,11 @@ return table.freeze({
 	AllIds = AllIds,
 })
 ]==])
-local Swapper = Mod("Swapper", [==[local AssetService = game:GetService("AssetService")
+local SwapperModule = Mod("Swapper", [==[local AssetService = game:GetService("AssetService")
 local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local ScriptEditorService = game:GetService("ScriptEditorService")
+
+local Properties = require(script.Parent.Properties)
 
 export type Pair = { OldId: number, NewId: number }
 
@@ -180,23 +206,40 @@ local function SwapMeshPart(Part : MeshPart, NewId : number)
 	Temp:Destroy()
 end
 
-local function SwapInstance(Item : Instance, OldId : number, NewId : number)
-	if Item:IsA("Animation") then
-		Item.AnimationContent = Content.fromUri(ReplaceToken(Item.AnimationContent.Uri or Item.AnimationId, OldId, NewId))
-	elseif Item:IsA("Sound") then
-		Item.AudioContent = Content.fromUri(ReplaceToken(Item.AudioContent.Uri or Item.SoundId, OldId, NewId))
-	elseif Item:IsA("MeshPart") then
+local function SwapProperty(Item : Instance, Name : string, OldId : number, NewId : number)
+	local Value = (Item :: any)[Name]
+	if typeof(Value) == "number" then
+		if Value == OldId then
+			(Item :: any)[Name] = NewId
+		end
+		return
+	end
+
+	if typeof(Value) ~= "string" or not string.find(Value, Digits(OldId), 1, true) then
+		return
+	end
+
+	if Item:IsA("MeshPart") and Name == "MeshId" then
 		SwapMeshPart(Item, NewId)
-	elseif Item:IsA("CharacterMesh") then
-		Item.MeshId = NewId
-	elseif Item:IsA("FileMesh") then
-		Item.MeshContent = Content.fromUri(ReplaceToken(Item.MeshContent.Uri or Item.MeshId, OldId, NewId))
-	elseif Item:IsA("StringValue") then
+		return
+	end
+
+	(Item :: any)[Name] = ReplaceToken(Value, OldId, NewId)
+end
+
+local function SwapInstance(Item : Instance, AssetType : string, OldId : number, NewId : number)
+	local Names = Properties[AssetType][Item.ClassName]
+	if Names then
+		for _, Name in Names do
+			SwapProperty(Item, Name, OldId, NewId)
+		end
+		return
+	end
+
+	if Item:IsA("StringValue") then
 		Item.Value = ReplaceToken(Item.Value, OldId, NewId)
 	elseif Item:IsA("NumberValue") or Item:IsA("IntValue") then
-		if (Item :: NumberValue).Value == OldId then
-			(Item :: NumberValue).Value = NewId
-		end
+		SwapProperty(Item, "Value", OldId, NewId)
 	end
 end
 
@@ -209,7 +252,7 @@ local function SwapScript(Item : LuaSourceContainer, Pairs : { Pair })
 	end)
 end
 
-local function Swap(Found : { [number]: { Instance } }, Pairs : { Pair }): (number, { string })
+local function Swap(Found : { [number]: { Instance } }, AssetType : string, Pairs : { Pair }): (number, { string })
 	local Scripts: { [LuaSourceContainer]: { Pair } } = {}
 	local Problems = {}
 	local Changed = 0
@@ -234,7 +277,7 @@ local function Swap(Found : { [number]: { Instance } }, Pairs : { Pair }): (numb
 			end
 
 			Try(function()
-				SwapInstance(Item, Pair.OldId, Pair.NewId)
+				SwapInstance(Item, AssetType, Pair.OldId, Pair.NewId)
 			end, Item)
 
 			if Changed % 50 == 0 then
@@ -261,6 +304,8 @@ return table.freeze({
 	ReplaceToken = ReplaceToken,
 })
 ]==])
+local Scanner = require(ScannerModule)
+local Swapper = require(SwapperModule)
 local Root = Instance.new("Folder")
 local Anim = Instance.new("Animation", Root)
 Anim.AnimationId = "rbxassetid://101143422169079"
@@ -282,11 +327,22 @@ Check(Found[9120386436] == nil, "sound not in animation scan")
 Check(Stats.Scripts == 1, "stats scripts " .. Stats.Scripts)
 local SFound = Scanner.Scan("Sound", {Root}, { Scripts = false, Strings = false, Numbers = false })
 Check(SFound[9120386436] ~= nil, "sound scan")
-local Changed, Problems = Swapper.Swap(Found, { { OldId = 101143422169079, NewId = 139000000000001 }, { OldId = 12345678, NewId = 87654321 } })
+local Changed, Problems = Swapper.Swap(Found, "Animation", { { OldId = 101143422169079, NewId = 139000000000001 }, { OldId = 12345678, NewId = 87654321 } })
 Check(string.find(Anim.AnimationId, "139000000000001") ~= nil, "anim swapped " .. Anim.AnimationId)
 Check(Str.Value == "salt139000000000001pepper", "string swapped " .. Str.Value)
 Check(Num.Value == 139000000000001, "number swapped")
 Check(string.find(Scr.Source, "local A = 87654321 local B = 123456789", 1, true) ~= nil, "script swap " .. Scr.Source .. " " .. table.concat(Problems, ";"))
+local Dec = Instance.new("Decal", Root)
+Dec.Texture = "rbxassetid://111222333444"
+local Lbl = Instance.new("ImageLabel", Root)
+Lbl.Image = "rbxassetid://111222333444"
+local IFound = Scanner.Scan("Image", {Root}, { Scripts = false, Strings = false, Numbers = false })
+Check(IFound[111222333444] and #IFound[111222333444] == 2, "image scan")
+Check(IFound[101143422169079] == nil, "anim not in image scan")
+local IChanged = Swapper.Swap(IFound, "Image", { { OldId = 111222333444, NewId = 999888777666 } })
+Check(string.find(Dec.Texture, "999888777666") ~= nil and string.find(Lbl.Image, "999888777666") ~= nil, "image swapped " .. Dec.Texture .. " " .. Lbl.Image)
+Changed += IChanged
 Root:Destroy()
+Box:Destroy()
 if #Fails == 0 then return "Silk tests passed (" .. Changed .. " changed)" end
 return "FAIL: " .. table.concat(Fails, " | ") .. " problems: " .. table.concat(Problems, ";")
