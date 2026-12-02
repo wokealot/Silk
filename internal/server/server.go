@@ -183,10 +183,13 @@ func (s *Server) results(w http.ResponseWriter, r *http.Request) {
 	}
 	snap := run.Snapshot()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"pairs":  pairs,
-		"next":   next,
-		"done":   done,
-		"state":  snap.State,
-		"reason": snap.Reason,
+		"pairs":   pairs,
+		"next":    next,
+		"done":    done,
+		"state":   snap.State,
+		"reason":  snap.Reason,
+		"total":   snap.Total,
+		"handled": snap.Done + snap.Failed + snap.Skipped,
+		"failed":  snap.Failed,
 	})
 }

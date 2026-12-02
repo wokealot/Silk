@@ -139,6 +139,9 @@ func TestStartAndPollCursor(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	if first["total"].(float64) != 2 || first["handled"].(float64) != 2 {
+		t.Fatalf("counts %v", first)
+	}
 	if len(first["pairs"].([]any)) != 2 || first["next"].(float64) != 2 {
 		t.Fatalf("first %v", first)
 	}
