@@ -414,6 +414,14 @@ function renderSettings() {
   if (document.activeElement !== $("port")) $("port").value = a.port;
   $("data-dir").textContent = `Settings and history live in ${a.dataDir}. Your cookie and keys are encrypted there.`;
 
+  const u = a.update;
+  $("update-pill").hidden = !u;
+  $("update-link").hidden = !u;
+  if (u) $("update-link").href = u.url;
+  $("update-text").textContent = u
+    ? `Silk ${u.tag.replace(/^v/, "")} is out. You're on ${a.version}.`
+    : a.latest ? `You're on Silk ${a.version}, the latest version.` : `You're on Silk ${a.version}. Silk checks GitHub for new versions while it's open.`;
+
   const q = a.quota;
   $("quota").hidden = !q;
   if (q) {
@@ -421,6 +429,30 @@ function renderSettings() {
     $("quota-fill").style.width = `${Math.min(100, (q.used / q.limit) * 100)}%`;
   }
 }
+
+$("open-data").addEventListener("click", () => post("/api/data/open").catch(() => {}));
+
+let forgetArmed = 0;
+$("forget-ids").addEventListener("click", async () => {
+  const button = $("forget-ids");
+  if (!forgetArmed) {
+    button.textContent = "Click again to forget";
+    forgetArmed = setTimeout(() => {
+      forgetArmed = 0;
+      button.textContent = "Forget reuploaded ids";
+    }, 3000);
+    return;
+  }
+  clearTimeout(forgetArmed);
+  forgetArmed = 0;
+  button.textContent = "Forget reuploaded ids";
+  try {
+    await post("/api/forget");
+    $("msg-data").textContent = "Done. The next run uploads everything again.";
+  } catch (err) {
+    $("msg-data").textContent = `Couldn't forget the ids: ${err.message}`;
+  }
+});
 
 function bindForm(formId, msgId, run) {
   $(formId).addEventListener("submit", async (e) => {

@@ -90,3 +90,16 @@ func TestClearRunsKeepsMap(t *testing.T) {
 		t.Fatal("clearing history wiped the id map")
 	}
 }
+
+func TestForgetIDs(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(dir)
+	s.MapPut(1, "User:1", 2)
+	if err := s.ForgetIDs(); err != nil {
+		t.Fatal(err)
+	}
+	s2, _ := Open(dir)
+	if _, ok := s2.MapGet(1, "User:1"); ok {
+		t.Fatal("ids still remembered after forgetting")
+	}
+}

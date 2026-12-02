@@ -32,6 +32,7 @@ type App struct {
 	everSeen   bool
 	iconBusy   bool
 	avatarFor  int64
+	latest     release
 	avatarURL  string
 	openWindow func()
 }
@@ -52,10 +53,12 @@ type stateView struct {
 	Items     []pipeline.Item       `json:"items"`
 	Quota     *quotaView            `json:"quota"`
 
-	PluginInstalled bool   `json:"pluginInstalled"`
-	PluginSeen      bool   `json:"pluginSeen"`
-	PluginsDir      string `json:"pluginsDir"`
-	Avatar          string `json:"avatar"`
+	PluginInstalled bool     `json:"pluginInstalled"`
+	PluginSeen      bool     `json:"pluginSeen"`
+	PluginsDir      string   `json:"pluginsDir"`
+	Avatar          string   `json:"avatar"`
+	Update          *release `json:"update"`
+	Latest          string   `json:"latest"`
 }
 
 func readJSON(r *http.Request, v any) error {
@@ -98,6 +101,20 @@ func (a *App) routes(mux *http.ServeMux) {
 	})
 	api.HandleFunc("POST /api/run/{action}", a.runAction)
 	api.HandleFunc("GET /api/runs", a.runs)
+	api.HandleFunc("POST /api/data/open", func(w http.ResponseWriter, r *http.Request) {
+		if err := openFolder(a.dir); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	api.HandleFunc("POST /api/forget", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.st.ForgetIDs(); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	api.HandleFunc("DELETE /api/runs", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.st.ClearRuns(); err != nil {
 			fail(w, http.StatusInternalServerError, err.Error())
@@ -193,6 +210,13 @@ func (a *App) snapshot() stateView {
 	v.PluginInstalled = pluginPresent(v.PluginsDir)
 	v.PluginSeen = a.srv.PluginSeen()
 	v.Avatar = a.avatar(v.User.ID)
+	a.mu.Lock()
+	v.Latest = a.latest.Tag
+	if newerVersion(a.latest.Tag, version) {
+		latest := a.latest
+		v.Update = &latest
+	}
+	a.mu.Unlock()
 	return v
 }
 
@@ -486,4 +510,22 @@ func (a *App) avatar(userID int64) string {
 		a.broadcastState()
 	}()
 	return ""
+}
+
+func (a *App) watchUpdates(every time.Duration) {
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		r, err := latestRelease(ctx, releasesAPI)
+		cancel()
+		if err == nil {
+			a.mu.Lock()
+			changed := r.Tag != a.latest.Tag
+			a.latest = r
+			a.mu.Unlock()
+			if changed {
+				a.broadcastState()
+			}
+		}
+		time.Sleep(every)
+	}
 }

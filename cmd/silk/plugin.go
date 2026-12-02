@@ -17,6 +17,7 @@ import (
 )
 
 //go:generate go run ../../tools/pack plugin/Silk.rbxmx ../../plugin/default.project.json
+//go:generate go run ../../tools/winres rsrc_windows_amd64.syso winres/icon-*.png
 
 //go:embed plugin/Silk.rbxmx
 var pluginFile []byte

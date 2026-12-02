@@ -15,6 +15,7 @@
       <img src="logo.svg" alt="" width="22" height="22">
       <span>Silk</span>
     </div>
+    <a href="#settings" class="update-pill" id="update-pill" hidden>Update available</a>
     <a href="#run" data-view="run" class="nav">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg>Dashboard
     </a>
@@ -231,7 +232,22 @@
           </div>
           <p class="msg" id="msg-port">The plugin uses 38073 unless you change it there too. Takes effect the next time Silk starts.</p>
         </form>
+      </div>
+
+      <div class="group">
+        <h2>Updates</h2>
+        <p class="sub" id="update-text"></p>
+        <a class="button-link" id="update-link" target="_blank" rel="noopener" hidden>Download the new version</a>
+      </div>
+
+      <div class="group">
+        <h2>Data</h2>
         <p class="sub small" id="data-dir"></p>
+        <div class="row data-actions">
+          <button class="ghost" id="open-data" type="button">Open data folder</button>
+          <button class="ghost danger" id="forget-ids" type="button">Forget reuploaded ids</button>
+        </div>
+        <p class="msg" id="msg-data">Silk remembers every id it reuploaded so it never uploads the same asset twice. Forgetting makes the next run upload them again.</p>
       </div>
     </section>
   </main>

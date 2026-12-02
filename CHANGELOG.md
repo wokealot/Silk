@@ -3,18 +3,25 @@
 Renamed to Silk and rebuilt both halves.
 
 App
-- New desktop window replaces the console. Shows every asset's step, rate limit waits, and lets you pause, cancel or skip a stuck asset.
+- New desktop window replaces the console. Dashboard shows every asset's step, rate limit waits, and lets you pause, cancel or skip a stuck asset.
+- Setup page walks you through the cookie, API key and plugin install, and ticks each step off when it works.
 - Uploads stay under Open Cloud's limits instead of hitting 429 over and over, which is what made runs look stuck.
 - Sounds now upload through Open Cloud. Animations and meshes already did.
-- One API key covers your account and the groups you can create items in.
-- Cookie and keys are saved encrypted. Past runs are kept in History.
+- Images and decals can be reuploaded now.
+- One user API key covers your account and the groups you can create items in.
+- Invalid ids no longer fail the whole batch around them.
+- Cookie and key are saved encrypted. Past runs are kept in History, which you can search by id, export or clear.
 - Assets that were already reuploaded are swapped instantly on later runs.
-- Fixed retries sending empty bodies, the censored audio retry uploading nothing, a crash in the sound path, and creator games only reading the first page.
+- Click a row in the log to copy the new id. A Windows notification shows when a run finishes in the background.
+- Checks GitHub for new versions. Opening a newer Silk replaces one that's already running.
+- Fixed retries sending empty bodies, the censored audio retry uploading nothing, a crash in the sound path, creator games only reading the first page, and the timer running after a run ended.
 
 Plugin
 - Rewritten from scratch with a new panel. Follows Studio light and dark.
+- Shows what it found before uploading. Ids you own, or of the wrong type, start unchecked.
+- Retry failed and Undo last run buttons.
 - Mesh parts are swapped in place with ApplyMesh, so children, joints and properties are kept.
-- Removed the old theme system.
+- Removed the old theme system and the Discord links.
 
 # [1.4.1](https://github.com/kartFr/Asset-Reuploader/releases/tag/1.4.1) - September 15th, 2025
 - Got rid of atomic writing (very naive to put that in lmaooo)

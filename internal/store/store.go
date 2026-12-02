@@ -201,3 +201,14 @@ func (s *Store) ClearRuns() error {
 	}
 	return nil
 }
+
+func (s *Store) ForgetIDs() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ids = map[string]map[int64]int64{}
+	err := os.Remove(filepath.Join(s.Dir, "map.json"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}

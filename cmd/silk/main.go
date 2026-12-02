@@ -173,6 +173,7 @@ func main() {
 
 	go app.openWindow()
 	go app.watchViewers(8 * time.Second)
+	go app.watchUpdates(6 * time.Hour)
 
 	<-done
 	srv.Close()
