@@ -426,8 +426,8 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .tile { padding: 18px 20px 14px; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 12px; transition: border-color 0.2s, transform 0.2s; }
 .tile:hover { border-color: color-mix(in srgb, var(--series) 55%, var(--line)); transform: translateY(-2px); }
-.tile .chip { grid-row: 1 / 3; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: color-mix(in srgb, var(--series) 16%, transparent); color: var(--series); }
-.tile .chip svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tile .kind { grid-row: 1 / 3; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: color-mix(in srgb, var(--series) 16%, transparent); color: var(--series); }
+.tile .kind svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tile .label { color: var(--muted); font-size: 12.5px; align-self: end; }
 .tile .num { font: 600 26px/1.1 var(--font-display); font-variant-numeric: tabular-nums; letter-spacing: -0.5px; }
 .tile .spark { grid-column: 1 / -1; width: 100%; height: 38px; margin-top: 12px; overflow: visible; }
@@ -471,8 +471,8 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
 .runs-list { list-style: none; margin: 0; padding: 0; }
 .runs-list li { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); animation: rise 0.45s cubic-bezier(.2,.8,.2,1) both; }
 .runs-list li:first-child { border-top: 0; padding-top: 2px; }
-.runs-list .chip { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: color-mix(in srgb, var(--series) 16%, transparent); color: var(--series); }
-.runs-list .chip svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.runs-list .kind { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: color-mix(in srgb, var(--series) 16%, transparent); color: var(--series); }
+.runs-list .kind svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .runs-list b { font-weight: 600; }
 .runs-list .bad-pill { color: var(--bad); font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--bad) 40%, var(--line)); }
 .runs-list .when { color: var(--faint); font-size: 12.5px; min-width: 60px; text-align: right; }
@@ -551,3 +551,4 @@ a, button, label, [role="button"] { cursor: pointer; }
 .who b, .who .handle { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who .handle { font-size: 12px; }
 .who-row .gear { width: 30px; height: 30px; }
+.msg:empty { display: none; }
