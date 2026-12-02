@@ -1,0 +1,440 @@
+local MarketplaceService = game:GetService("MarketplaceService")
+local RunService = game:GetService("RunService")
+local Selection = game:GetService("Selection")
+
+local Faye = require(script.Parent.Packages.Faye)
+local Link = require(script.Parent.Link)
+local Scanner = require(script.Parent.Scanner)
+local Swapper = require(script.Parent.Swapper)
+local Theme = require(script.Parent.Theme)
+
+local Glide = Faye.Info(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local Snap = Faye.SpringInfo(0.45, 4, 0.8)
+
+local AssetTypes = { "Animation", "Sound", "Mesh" }
+local SourceNames = { "Scripts", "Strings", "Numbers" }
+local DefaultSources = { Scripts = true, Strings = true, Numbers = false }
+
+local function Setting(Plugin : Plugin, Key : string, Default : any): any
+	local Value = Plugin:GetSetting(Key)
+	if Value == nil then
+		return Default
+	end
+
+	return Value
+end
+
+local function Owner(): (number, boolean)
+	if game.CreatorId ~= 0 then
+		return game.CreatorId, game.CreatorType == Enum.CreatorType.Group
+	end
+
+	local Ok, Info = pcall(MarketplaceService.GetProductInfoAsync, MarketplaceService, game.PlaceId)
+	if not Ok then
+		return 0, false
+	end
+
+	return Info.Creator.CreatorTargetId, Info.Creator.CreatorType == "Group"
+end
+
+local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any, Cleaner : any, Version : string)
+	local Root = script.Panel:Clone()
+	local RowTemplate = Root.Templates.PlaceRow
+	Root.Templates.Parent = nil
+
+	local Palette = Thread:Value(Theme.Current())
+	local AssetType = Thread:Value(Setting(Plugin, "AssetType", "Animation"))
+	local Sources = Thread:Value(Setting(Plugin, "Sources", DefaultSources))
+	local Places = Thread:Value(Setting(Plugin, "Places", {}))
+	local Status = Thread:Value({ Connected = false, Ready = false })
+	local Stats = Thread:Value({ Ids = 0, Instances = 0, Scripts = 0 })
+	local Progress = Thread:Value(0)
+	local ProgressLabel = Thread:Value("Ready")
+	local ProgressNumbers = Thread:Value("")
+	local Message = Thread:Value("")
+	local Busy = Thread:Value(false)
+	local HoverAll = Thread:Value(false)
+
+	local Connection = Link.new(Setting(Plugin, "Port", 38073))
+	Cleaner:Add(Connection)
+
+	local function Color(Key : string)
+		return Thread:Do(function(Grab)
+			return Grab(Palette)[Key]
+		end)
+	end
+
+	local function Derived(Compute : (Grab : (any) -> any) -> any)
+		local Value = Thread:Value(Compute(function(Source)
+			return Source:Get()
+		end))
+		Thread:Reactive(function(Grab)
+			Value:Set(Compute(Grab))
+		end)
+		return Value
+	end
+
+	local Scanning = false
+	local function Rescan()
+		if Scanning then
+			return
+		end
+
+		Scanning = true
+		task.defer(function()
+			local Ok, _, Result = pcall(Scanner.Scan, AssetType:Get(), { game }, Sources:Get())
+			if Ok then
+				Stats:Set(Result)
+			end
+			Scanning = false
+		end)
+	end
+
+	Thread:Configure(Root) {
+		BackgroundColor3 = Color("Base"),
+	}
+
+	local Header = Root.Header
+	Thread:Configure(Header.Title) { TextColor3 = Color("Text") }
+	Thread:Configure(Header.Status.Label) {
+		TextColor3 = Color("Muted"),
+		Text = Thread:Do(function(Grab)
+			local Current = Grab(Status)
+			if not Current.Connected then
+				return "Silk isn't running"
+			end
+			if not Current.Ready then
+				return "Silk needs setup"
+			end
+			return if Current.User then `Connected as {Current.User}` else "Connected"
+		end),
+	}
+	Thread:Configure(Header.Status.Dot) {
+		BackgroundColor3 = Thread:Do(function(Grab)
+			local Current, Colors = Grab(Status), Grab(Palette)
+			return if not Current.Connected then Colors.Bad elseif not Current.Ready then Colors.Wait else Colors.Ok
+		end),
+	}
+
+	local Switch = Root.Switch
+	Thread:Configure(Switch) { BackgroundColor3 = Color("Surface") }
+	Thread:Configure(Switch.Highlight) {
+		BackgroundColor3 = Color("Raised"),
+		Position = Thread:Animation(Derived(function(Grab)
+			local Index = table.find(AssetTypes, Grab(AssetType)) or 1
+			return UDim2.new((Index - 1) / 3, 2, 0, 2)
+		end), Snap),
+	}
+
+	for _, Name in AssetTypes do
+		Thread:Configure(Switch[Name]) {
+			TextColor3 = Thread:Do(function(Grab)
+				local Colors = Grab(Palette)
+				return if Grab(AssetType) == Name then Colors.Text else Colors.Muted
+			end),
+			Activated = function()
+				if Busy:Get() or AssetType:Get() == Name then
+					return
+				end
+
+				AssetType:Set(Name)
+				Plugin:SetSetting("AssetType", Name)
+				Rescan()
+			end,
+		}
+	end
+
+	local Captions = { Ids = "Ids", Instances = "Instances", Scripts = "Scripts" }
+	for TileName, Key in Captions do
+		local Tile = Root.Counts[TileName]
+		Thread:Configure(Tile) { BackgroundColor3 = Color("Surface") }
+		Thread:Configure(Tile.Caption) { TextColor3 = Color("Muted") }
+		Thread:Configure(Tile.Value) {
+			TextColor3 = Color("Text"),
+			Text = Thread:Do(function(Grab)
+				return tostring(Grab(Stats)[Key])
+			end),
+		}
+	end
+
+	Thread:Configure(Root.Sources.Caption) { TextColor3 = Color("Faint") }
+	for _, Name in SourceNames do
+		local Row = Root.Sources[Name]
+
+		Thread:Configure(Row.Label) { TextColor3 = Color("Text") }
+		Thread:Configure(Row.Track) {
+			BackgroundColor3 = Thread:Do(function(Grab)
+				local Colors = Grab(Palette)
+				return if Grab(Sources)[Name] then Colors.Accent else Colors.Line
+			end),
+			Activated = function()
+				local Next = table.clone(Sources:Get())
+				Next[Name] = not Next[Name]
+				Sources:Set(Next)
+				Plugin:SetSetting("Sources", Next)
+				Rescan()
+			end,
+		}
+		Thread:Configure(Row.Track.Knob) {
+			BackgroundColor3 = Thread:Do(function(Grab)
+				local Colors = Grab(Palette)
+				return if Grab(Sources)[Name] then Colors.AccentInk else Colors.Surface
+			end),
+			Position = Thread:Animation(Derived(function(Grab)
+				return if Grab(Sources)[Name] then UDim2.new(1, -16, 0.5, 0) else UDim2.new(0, 2, 0.5, 0)
+			end), Snap),
+		}
+	end
+
+	local PlacesFrame = Root.Places
+	local Input = PlacesFrame.Input
+	Thread:Configure(PlacesFrame.Caption) { TextColor3 = Color("Faint") }
+	Thread:Configure(PlacesFrame.Empty) {
+		TextColor3 = Color("Faint"),
+		Visible = Thread:Do(function(Grab)
+			return #Grab(Places) == 0
+		end),
+	}
+	Thread:Configure(Input) { BackgroundColor3 = Color("Surface") }
+	Thread:Configure(Input.Stroke) { Color = Color("Line") }
+	Thread:Configure(Input.Box) { TextColor3 = Color("Text"), PlaceholderColor3 = Color("Faint") }
+
+	local function SavePlaces(List : { any })
+		Places:Set(List)
+		Plugin:SetSetting("Places", List)
+	end
+
+	local function AddPlace()
+		local Id = tonumber(Input.Box.Text)
+		Input.Box.Text = ""
+		if not Id then
+			return
+		end
+
+		for _, Place in Places:Get() do
+			if Place.Id == Id then
+				Message:Set("That place is already in the list.")
+				return
+			end
+		end
+
+		local Ok, Info = pcall(MarketplaceService.GetProductInfoAsync, MarketplaceService, Id)
+		if not Ok or Info.AssetTypeId ~= 9 then
+			Message:Set("That isn't a place id.")
+			return
+		end
+
+		local Next = table.clone(Places:Get())
+		table.insert(Next, { Id = Id, Name = Info.Name })
+		SavePlaces(Next)
+	end
+
+	Thread:Configure(Input.Add) {
+		BackgroundColor3 = Color("Raised"),
+		TextColor3 = Color("Text"),
+		Activated = AddPlace,
+	}
+	Cleaner:Connect(Input.Box.FocusLost, function(EnterPressed : boolean)
+		if EnterPressed then
+			AddPlace()
+		end
+	end)
+	Cleaner:Connect(Input.Box:GetPropertyChangedSignal("Text"), function()
+		local Digits = string.gsub(Input.Box.Text, "%D", "")
+		if Digits ~= Input.Box.Text then
+			Input.Box.Text = Digits
+		end
+	end)
+
+	local RowThread = Thread:Extend()
+	Thread:Reactive(function(Grab)
+		local List = Grab(Places)
+		RowThread:Destroy()
+		RowThread = Thread:Extend()
+
+		for Index, Place in List do
+			local Row = RowTemplate:Clone()
+			Row.LayoutOrder = Index
+			RowThread:Add(Row)
+			RowThread:Configure(Row.Label) {
+				Text = `{Place.Name} ({Place.Id})`,
+				TextColor3 = Color("Text"),
+			}
+			RowThread:Configure(Row.Remove) {
+				TextColor3 = Color("Muted"),
+				Activated = function()
+					local Next = table.clone(Places:Get())
+					table.remove(Next, table.find(Next, Place) or Index)
+					SavePlaces(Next)
+				end,
+			}
+			Row.Parent = PlacesFrame.List
+		end
+	end)
+
+	local function PlaceIds(): { number }
+		local Ids = {}
+		for _, Place in Places:Get() do
+			table.insert(Ids, Place.Id)
+		end
+		return Ids
+	end
+
+	local function Reupload(Roots : { Instance })
+		if Busy:Get() then
+			return
+		end
+
+		if game.PlaceId == 0 then
+			Message:Set("Publish this place first. Silk needs to know who owns it.")
+			return
+		end
+
+		local Found, Result = Scanner.Scan(AssetType:Get(), Roots, Sources:Get())
+		local Ids = {}
+		for Id in Found do
+			table.insert(Ids, Id)
+		end
+
+		if #Ids == 0 then
+			Message:Set(`No {string.lower(AssetType:Get())} ids found.`)
+			return
+		end
+
+		local CreatorId, IsGroup = Owner()
+		if CreatorId == 0 then
+			Message:Set("Couldn't tell who owns this place. Try again in a moment.")
+			return
+		end
+
+		local Started, RunIdOrReason = Connection:Start({
+			assetType = AssetType:Get(),
+			ids = Ids,
+			placeId = game.PlaceId,
+			creatorId = CreatorId,
+			isGroup = IsGroup,
+			placeIds = PlaceIds(),
+			pluginVersion = Version,
+		})
+		if not Started then
+			Message:Set(RunIdOrReason)
+			return
+		end
+
+		Stats:Set(Result)
+		Busy:Set(true)
+		Progress:Set(0)
+		ProgressLabel:Set("Reuploading")
+		ProgressNumbers:Set(`0 / {#Ids}`)
+		Message:Set(`Sent {#Ids} ids to Silk. New ids are swapped in as they finish.`)
+
+		local Swapped = 0
+		Connection:Follow(RunIdOrReason, function(Update)
+			if #Update.Pairs > 0 then
+				local Changed, Problems = Swapper.Swap(Found, Update.Pairs)
+				Swapped += Changed
+				for _, Problem in Problems do
+					warn(`Silk couldn't swap {Problem}`)
+				end
+			end
+
+			Progress:Set(if Update.Total > 0 then Update.Handled / Update.Total else 1)
+			ProgressNumbers:Set(`{Update.Handled} / {Update.Total}`)
+			ProgressLabel:Set(if Update.State == "Paused" then `Paused: {Update.Reason or "check Silk"}` else "Reuploading")
+
+			if not Update.Done then
+				return
+			end
+
+			Busy:Set(false)
+			ProgressLabel:Set(if Update.State == "Cancelled" then "Cancelled" else "Done")
+			Message:Set(if Update.Failed > 0
+				then `Updated {Swapped} instances. {Update.Failed} failed, Silk shows why.`
+				else `Updated {Swapped} instances.`)
+		end)
+	end
+
+	local Actions = Root.Actions
+	Thread:Configure(Actions.All) {
+		BackgroundColor3 = Thread:Animation(Derived(function(Grab)
+			local Colors = Grab(Palette)
+			return if Grab(HoverAll) then Colors.Accent:Lerp(Colors.Text, 0.15) else Colors.Accent
+		end), Glide),
+		TextColor3 = Color("AccentInk"),
+		Text = Thread:Do(function(Grab)
+			return if Grab(Busy) then "Reuploading…" else "Reupload all"
+		end),
+		MouseEnter = function()
+			HoverAll:Set(true)
+		end,
+		MouseLeave = function()
+			HoverAll:Set(false)
+		end,
+		Activated = function()
+			Reupload({ game })
+		end,
+	}
+	Thread:Configure(Actions.Selected) {
+		BackgroundColor3 = Color("Base"),
+		TextColor3 = Color("Text"),
+		Activated = function()
+			local Picked = Selection:Get()
+			if #Picked == 0 then
+				Message:Set("Select something in the Explorer first.")
+				return
+			end
+			Reupload(Picked)
+		end,
+	}
+	Thread:Configure(Actions.Selected.Stroke) { Color = Color("Line") }
+
+	local Bar = Root.Progress
+	Thread:Configure(Bar.Label) { TextColor3 = Color("Muted"), Text = ProgressLabel }
+	Thread:Configure(Bar.Numbers) { TextColor3 = Color("Text"), Text = ProgressNumbers }
+	Thread:Configure(Bar.Track) { BackgroundColor3 = Color("Line") }
+	Thread:Configure(Bar.Track.Fill) {
+		BackgroundColor3 = Color("Surface"),
+		Size = Thread:Animation(Derived(function(Grab)
+			return UDim2.new(Grab(Progress), 0, 1, 0)
+		end), Glide),
+	}
+	Thread:Configure(Bar.Track.Fill.Sheen) {
+		Color = Thread:Do(function(Grab)
+			local Colors = Grab(Palette)
+			return ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Colors.SheenA),
+				ColorSequenceKeypoint.new(0.5, Colors.SheenB),
+				ColorSequenceKeypoint.new(1, Colors.SheenC),
+			})
+		end),
+	}
+
+	Thread:Configure(Root.Message) { TextColor3 = Color("Muted"), Text = Message }
+
+	Cleaner:Connect(RunService.PreRender, function()
+		if Busy:Get() then
+			Bar.Track.Fill.Sheen.Offset = Vector2.new((os.clock() * 0.35) % 2 - 1, 0)
+		end
+	end)
+
+	Cleaner:Connect(settings().Studio.ThemeChanged, function()
+		Palette:Set(Theme.Current())
+	end)
+
+	Cleaner:Connect(Widget:GetPropertyChangedSignal("Enabled"), function()
+		if Widget.Enabled then
+			Rescan()
+		end
+	end)
+
+	Connection:Watch(function(Current)
+		Status:Set(Current)
+	end)
+
+	Root.Parent = Widget
+	Rescan()
+end
+
+return table.freeze({
+	Mount = Mount,
+})
