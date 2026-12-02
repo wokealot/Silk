@@ -89,14 +89,14 @@ body {
 .nav { transition: background 0.18s, color 0.18s; }
 .nav:hover { color: var(--text); background: var(--raised); }
 .nav[aria-current="page"] { color: var(--text); background: var(--raised); }
-.nav::before { content: ""; flex: none; width: 3px; height: 16px; margin-left: -10px; margin-right: 7px; border-radius: 2px; background: var(--accent); transform: scaleY(0); opacity: 0; transition: transform 0.35s cubic-bezier(.3,1.4,.5,1), opacity 0.2s; }
+.nav::before { content: ""; flex: none; width: 3px; height: 16px; margin-left: -10px; margin-right: 7px; border-radius: 2px; background: var(--accent); transform: scaleY(0); opacity: 0; transition: transform 0.6s var(--squish), opacity 0.2s; }
 .nav:hover::before { transform: scaleY(0.35); opacity: 0.35; }
 .nav[aria-current="page"]::before { transform: scaleY(1); opacity: 1; }
-.nav svg { transition: transform 0.4s cubic-bezier(.3,1.4,.5,1); }
+.nav svg { transition: transform 0.75s var(--squish); }
 .nav[data-view="run"]:hover svg { transform: translateX(2px) scale(1.1); }
 .nav[data-view="history"]:hover svg { transform: rotate(-50deg); }
 .nav[data-view="setup"]:hover svg { transform: scale(1.18); }
-.nav:active svg { transform: scale(0.9); }
+.nav:active svg { transform: scale(0.9); transition: transform 0.22s var(--press); }
 
 .rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; }
 .queued { color: var(--faint); font-weight: 400; font-size: 12.5px; margin-left: 6px; }
@@ -129,7 +129,6 @@ button {
   cursor: pointer;
 }
 button:hover { filter: brightness(1.08); }
-button:active { transform: translateY(1px); }
 button:disabled { opacity: 0.55; cursor: progress; }
 button.ghost { background: transparent; border-color: var(--line); color: var(--text); }
 button.ghost:hover { background: var(--raised); filter: none; }
@@ -363,8 +362,8 @@ code { font: 12.5px var(--mono); background: var(--raised); padding: 1px 5px; bo
 .log .row.copied .new::after { content: "  copied"; color: var(--muted); font-family: var(--font); }
 
 .ver { margin-left: auto; padding: 3px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--faint); font: 500 11px/1 var(--font); letter-spacing: 0; font-variant-numeric: tabular-nums; }
-.update-pill { position: relative; display: flex; align-items: center; justify-content: center; gap: 7px; width: calc(100% - 20px); margin: 0 10px 12px; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font: 600 12.5px var(--font); cursor: pointer; overflow: hidden; animation: rise 0.4s cubic-bezier(.2,.8,.2,1) both; }
-.update-pill svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.35s cubic-bezier(.3,1.4,.5,1); }
+.update-pill { position: relative; display: flex; align-items: center; justify-content: center; gap: 7px; width: calc(100% - 20px); margin: 0 10px 12px; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font: 600 12.5px var(--font); cursor: pointer; overflow: hidden; animation: rise 0.4s cubic-bezier(.2,.8,.2,1) backwards; }
+.update-pill svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.75s var(--squish); }
 .update-pill:hover svg { transform: translateY(2px); }
 .update-pill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.35) 50%, transparent 70%); transform: translateX(-100%); animation: shine 3.5s ease-in-out 1s infinite; }
 .update-pill.busy { cursor: progress; }
@@ -390,9 +389,10 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
 
 .who-row { display: flex; align-items: center; gap: 4px; }
 .who-row .who { flex: 1; min-width: 0; }
-.gear { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 9px; color: var(--muted); transition: background 0.15s, color 0.15s, transform 0.4s cubic-bezier(.3,1.4,.5,1); }
+.gear { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 9px; color: var(--muted); transition: background 0.15s, color 0.15s, transform 0.75s var(--squish); }
 .gear svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.gear:hover { background: var(--raised); color: var(--text); transform: rotate(45deg); }
+.gear:hover { background: var(--raised); color: var(--text); transform: rotate(45deg) scale(1.06); }
+.gear:active { transform: rotate(45deg) scale(0.92); transition: background 0.15s, color 0.15s, transform 0.22s var(--press); }
 .gear[aria-current="page"] { background: var(--raised); color: var(--text); }
 .gear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -424,8 +424,8 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
 .dash-row { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(250px, 1fr); gap: 16px; }
 
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.tile { padding: 18px 20px 14px; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 12px; transition: border-color 0.2s, transform 0.2s; }
-.tile:hover { border-color: color-mix(in srgb, var(--series) 55%, var(--line)); transform: translateY(-2px); }
+.tile { padding: 18px 20px 14px; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 12px; transition: border-color 0.2s, transform 0.75s var(--squish); }
+.tile:hover { border-color: color-mix(in srgb, var(--series) 55%, var(--line)); transform: translateY(-3px) scale(1.012); }
 .tile .kind { grid-row: 1 / 3; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: color-mix(in srgb, var(--series) 16%, transparent); color: var(--series); }
 .tile .kind svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tile .label { color: var(--muted); font-size: 12.5px; align-self: end; }
@@ -439,7 +439,7 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
 .chart .grid line { stroke: var(--line); stroke-width: 1; }
 .chart .axis text { fill: var(--faint); font: 11px var(--font); font-variant-numeric: tabular-nums; }
 .chart .col .bar { transform-box: fill-box; transform-origin: 50% 100%; }
-.idle.enter .chart .col .bar { animation: grow 0.8s var(--spring-pop) both; animation-delay: calc(380ms + var(--b, 0) * 14ms); }
+.idle.enter .chart .col .bar { animation: grow 0.8s var(--spring-pop) backwards; animation-delay: calc(380ms + var(--b, 0) * 14ms); }
 .chart .col .hit { fill: transparent; }
 .chart .col.on .hover { fill: var(--raised); }
 .chart .col .hover { fill: transparent; }
@@ -471,7 +471,7 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
 
 .runs-list { list-style: none; margin: 0; padding: 0; }
 .runs-list li { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
-.idle.enter .runs-list li { animation: slide-in 0.7s var(--spring) both, fade-in 0.3s ease-out both; animation-delay: calc(480ms + var(--r, 0) * 55ms); }
+.idle.enter .runs-list li { animation: slide-in 0.7s var(--spring) backwards, fade-in 0.3s ease-out backwards; animation-delay: calc(480ms + var(--r, 0) * 55ms); }
 .runs-list li:first-child { border-top: 0; padding-top: 2px; }
 .runs-list .kind { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: color-mix(in srgb, var(--series) 16%, transparent); color: var(--series); }
 .runs-list .kind svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
@@ -489,7 +489,7 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
 .resume { display: flex; justify-content: space-between; align-items: center; gap: 20px; border-color: color-mix(in srgb, var(--wait) 45%, var(--line)); }
 .resume h2 { color: var(--text); font-size: 14px; font-weight: 600; margin-bottom: 4px; }
 .resume p, .last p { margin: 0; color: var(--muted); }
-.link { color: var(--text); text-decoration: none; font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 9px; transition: background 0.15s; }
+.link { color: var(--text); text-decoration: none; font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 9px; display: inline-block; transition: background 0.15s, transform 0.75s var(--squish); }
 .link:hover { background: var(--raised); }
 
 .eta { color: var(--muted); font-size: 13px; margin-left: auto; font-variant-numeric: tabular-nums; }
@@ -498,10 +498,10 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
 .log .row.no-match { display: none; }
 .tag { margin-left: 8px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--faint); font-size: 11px; white-space: nowrap; }
 
-.idle.enter > :not(.dash-row):not(.tiles), .idle.enter .dash-row > *, .idle.enter .tiles > * { animation: card-in 0.75s var(--spring) both, fade-in 0.35s ease-out both; animation-delay: calc(var(--i, 0) * 45ms); }
-.idle.enter .tile .kind { animation: pop 0.8s var(--spring-pop) both; animation-delay: calc(var(--i, 0) * 45ms + 160ms); }
-.idle.enter .hero .status { animation: pop-soft 0.8s var(--spring-pop) both 0.2s; }
-.idle.enter .hero h1 { animation: slide-in 0.75s var(--spring) both 0.06s, fade-in 0.35s ease-out both 0.06s; }
+.idle.enter > :not(.dash-row):not(.tiles), .idle.enter .dash-row > *, .idle.enter .tiles > * { animation: card-in 0.75s var(--spring) backwards, fade-in 0.35s ease-out backwards; animation-delay: calc(var(--i, 0) * 45ms); }
+.idle.enter .tile .kind { animation: pop 0.8s var(--spring-pop) backwards; animation-delay: calc(var(--i, 0) * 45ms + 160ms); }
+.idle.enter .hero .status { animation: pop-soft 0.8s var(--spring-pop) backwards 0.2s; }
+.idle.enter .hero h1 { animation: slide-in 0.75s var(--spring) backwards 0.06s, fade-in 0.35s ease-out backwards 0.06s; }
 #run-live.enter { animation: fade 0.35s ease both; }
 
 @keyframes card-in { from { transform: translateY(18px) scale(0.955); } to { transform: none; } }
@@ -534,6 +534,7 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
 .run-row .ghost.small { white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .run-ids { animation: none; } }
 
+:root { --squish: linear(0, 0.0465, 0.1684, 0.3384, 0.5311, 0.7242, 0.9005, 1.0477, 1.159, 1.2322, 1.2688, 1.2735, 1.2527, 1.2138, 1.1641, 1.1104, 1.0584, 1.0124, 0.9751, 0.9481, 0.9316, 0.9247, 0.926, 0.9337, 0.9457, 0.9599, 0.9747, 0.9885, 1.0004, 1.0097, 1.0162, 1.0198, 1.0208, 1.0198, 1.0172, 1.0136, 1.0096, 1.0056, 1.002, 0.9989, 1); --press: linear(0, 0.0242, 0.0874, 0.1771, 0.2824, 0.3947, 0.5069, 0.614, 0.7122, 0.7993, 0.8739, 0.9358, 0.9852, 1.023, 1.0504, 1.0686, 1.079, 1.0833, 1.0826, 1.0783, 1.0714, 1.063, 1.0537, 1.0443, 1.0352, 1.0267, 1.0191, 1.0125, 1.007, 1.0025, 0.999, 0.9965, 0.9947, 0.9936, 0.9931, 0.993, 0.9933, 0.9938, 0.9945, 0.9953, 1); }
 :root { --spring: linear(0, 0.0308, 0.1098, 0.2188, 0.3433, 0.4716, 0.5951, 0.708, 0.8066, 0.8891, 0.9552, 1.0055, 1.0416, 1.0651, 1.0784, 1.0833, 1.0821, 1.0763, 1.0677, 1.0576, 1.0468, 1.0364, 1.0267, 1.0181, 1.0109, 1.005, 1.0005, 0.9972, 0.995, 0.9937, 0.9931, 0.9931, 0.9935, 0.9941, 0.995, 0.9959, 0.9967, 0.9976, 0.9983, 0.9989, 1); --spring-pop: linear(0, 0.0462, 0.165, 0.3278, 0.5091, 0.6883, 0.8502, 0.9848, 1.0871, 1.156, 1.194, 1.2053, 1.1957, 1.1713, 1.1378, 1.1006, 1.0638, 1.0306, 1.003, 0.982, 0.9679, 0.9601, 0.9578, 0.9598, 0.9649, 0.9718, 0.9794, 0.987, 0.9938, 0.9994, 1.0037, 1.0066, 1.0082, 1.0087, 1.0082, 1.0072, 1.0058, 1.0042, 1.0027, 1.0013, 1); --spring-soft: linear(0, 0.0197, 0.0704, 0.1413, 0.224, 0.312, 0.4007, 0.4863, 0.5667, 0.6404, 0.7064, 0.7646, 0.8149, 0.8578, 0.8937, 0.9234, 0.9474, 0.9666, 0.9815, 0.9929, 1.0013, 1.0072, 1.0112, 1.0136, 1.0148, 1.0152, 1.0148, 1.014, 1.0129, 1.0117, 1.0103, 1.009, 1.0077, 1.0065, 1.0054, 1.0044, 1.0035, 1.0028, 1.0021, 1.0016, 1); }
 :root { --type-animation: #338ced; --type-sound: #e76624; --type-mesh: #00a888; --type-image: #9887ef; }
 @media (prefers-color-scheme: light) { :root { --type-animation: #257de0; --type-sound: #f47230; --type-mesh: #00b894; --type-image: #6a4ce2; } }
@@ -563,3 +564,13 @@ a, button, label, [role="button"] { cursor: pointer; }
 .who .handle { font-size: 12px; }
 .who-row .gear { width: 30px; height: 30px; }
 .msg:empty { display: none; }
+
+button, .update-pill { transition: transform 0.75s var(--squish), background-color 0.2s, border-color 0.2s, color 0.2s, filter 0.2s, opacity 0.2s; }
+button:not(:disabled):hover, .link:hover { transform: scale(1.03); }
+button:not(:disabled):active, .link:active { transform: scale(0.97); transition: transform 0.22s var(--press), background-color 0.2s, border-color 0.2s, color 0.2s, filter 0.2s; }
+.toast-close:not(:disabled):hover { transform: scale(1.1); }
+.toast-close:not(:disabled):active { transform: scale(0.9); }
+@media (prefers-reduced-motion: reduce) {
+  button, .update-pill, .link, .gear, .tile { transition: background-color 0.2s, border-color 0.2s, color 0.2s, filter 0.2s; }
+  button:not(:disabled):hover, button:not(:disabled):active, .link:hover, .link:active, .gear:active, .toast-close:hover, .toast-close:active { transform: none; }
+}
