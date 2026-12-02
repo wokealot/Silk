@@ -22,14 +22,16 @@
     <a href="#history" data-view="history" class="nav">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9"/></svg>History
     </a>
-    <a href="#settings" data-view="settings" class="nav">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings
-    </a>
     <div class="rail-foot">
     <a href="#setup" data-view="setup" class="nav">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Setup<span class="badge" id="setup-badge" hidden></span>
     </a>
-      <div class="who" id="who"></div>
+      <div class="who-row">
+        <div class="who" id="who"></div>
+        <a href="#settings" data-view="settings" class="gear" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </a>
+      </div>
     </div>
   </nav>
 
@@ -37,18 +39,47 @@
     <section id="view-run" class="view" aria-labelledby="run-title">
       <div id="banner" class="banner" hidden></div>
 
-      <div id="run-empty" class="empty">
-        <svg class="spool" viewBox="0 0 260 90" aria-hidden="true">
-          <defs>
-            <linearGradient id="sheen" x1="0" x2="1">
-              <stop offset="0" class="s-a"/><stop offset=".5" class="s-b"/><stop offset="1" class="s-c"/>
-            </linearGradient>
-          </defs>
-          <path d="M8 82 C 96 80, 150 46, 238 12" pathLength="1" />
-        </svg>
-        <h1>Nothing running</h1>
-        <p>Open the Silk panel in Roblox Studio and press Reupload. Progress shows up here as it happens.</p>
-        <p class="hint" id="setup-hint" hidden>Silk isn't set up yet. <a href="#setup">Finish setup</a> first.</p>
+      <div id="run-empty" class="idle">
+        <header class="idle-head" style="--i:0">
+          <div>
+            <h1 id="idle-title">Ready to reupload</h1>
+            <p class="sub" id="idle-sub">Open Silk in Studio and press Reupload all.</p>
+          </div>
+          <span class="status" id="idle-status"><span class="dot"></span><span id="idle-status-text"></span></span>
+        </header>
+
+        <article class="card resume" id="resume" style="--i:1" hidden>
+          <div>
+            <h2>Your last run stopped early</h2>
+            <p id="resume-text"></p>
+          </div>
+          <div class="actions">
+            <button id="btn-resume" type="button">Resume</button>
+            <button class="ghost" id="btn-discard" type="button">Discard</button>
+          </div>
+        </article>
+
+        <div class="idle-grid">
+          <article class="card sound" id="quota-card" style="--i:2">
+            <h2>Sound uploads</h2>
+            <div class="figure"><span class="big" id="q-used">0</span><span class="of">of <span id="q-limit">0</span></span></div>
+            <div class="track"><div class="track-fill" id="q-fill"></div></div>
+            <p class="foot" id="q-foot"></p>
+          </article>
+
+          <article class="card month" style="--i:3">
+            <h2>Last 30 days with Silk</h2>
+            <ul class="types" id="month-list"></ul>
+          </article>
+        </div>
+
+        <article class="card last" id="last-card" style="--i:4" hidden>
+          <div>
+            <h2>Last run</h2>
+            <p id="last-text"></p>
+          </div>
+          <a href="#history" class="link">History</a>
+        </article>
       </div>
 
       <div id="run-live" hidden>
@@ -67,6 +98,7 @@
           <span class="big" id="count-done">0</span>
           <span class="of">of <span id="count-total">0</span></span>
           <span id="rate-pill" class="pill wait" hidden></span>
+          <span class="eta" id="eta" hidden></span>
         </div>
 
         <div class="thread" role="progressbar" aria-labelledby="run-title" aria-valuemin="0" id="thread">
@@ -94,6 +126,7 @@
                 <button class="chip" data-filter="error" aria-pressed="false">Failed</button>
                 <button class="chip" data-filter="warn" aria-pressed="false">Notes</button>
               </div>
+              <input class="log-search" id="log-search" type="search" placeholder="Search" aria-label="Search the log" autocomplete="off">
               <button class="ghost small" id="btn-copy">Copy</button>
             </div>
             <div class="log" id="log" data-filter="all" tabindex="0" aria-live="polite"></div>
@@ -249,6 +282,9 @@
         <p class="sub small" id="data-dir"></p>
         <div class="row data-actions">
           <button class="ghost" id="open-data" type="button">Open data folder</button>
+          <button class="ghost" id="export-ids" type="button">Export id memory</button>
+          <button class="ghost" id="import-ids" type="button">Import id memory</button>
+          <input type="file" id="import-file" accept="application/json,.json" hidden>
           <button class="ghost danger" id="forget-ids" type="button">Forget reuploaded ids</button>
         </div>
         <p class="msg" id="msg-data">Silk remembers every id it reuploaded so it never uploads the same asset twice. Forgetting makes the next run upload them again.</p>

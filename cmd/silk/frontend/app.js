@@ -9,7 +9,9 @@ const token = sessionStorage.getItem("silk-token") || "";
 
 const $ = (id) => document.getElementById(id);
 
-const state = { app: null, items: new Map(), logLines: 0, runId: null, frame: 0 };
+const state = { app: null, items: new Map(), logLines: 0, runId: null, frame: 0, finishes: [], idleShown: false, logQuery: "" };
+const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+const terminal = new Set(["Done", "Failed", "Skipped"]);
 
 const typeWords = { Animation: "animations", Sound: "sounds", Mesh: "meshes", Image: "images" };
 const stateWords = {
@@ -58,6 +60,128 @@ function elapsed(since, until) {
   return `${s}s`;
 }
 
+function ago(t) {
+  const s = Math.max(0, (Date.now() - new Date(t).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+function realTime(t) {
+  return t && !t.startsWith("0001");
+}
+
+function countTo(node, target) {
+  const from = Number(node.dataset.value || 0);
+  node.dataset.value = target;
+  if (calm.matches || from === target) {
+    node.textContent = target.toLocaleString();
+    return;
+  }
+  const start = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / 700);
+    const eased = 1 - Math.pow(1 - t, 3);
+    node.textContent = Math.round(from + (target - from) * eased).toLocaleString();
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function replay(node) {
+  node.classList.remove("enter");
+  void node.offsetWidth;
+  node.classList.add("enter");
+}
+
+function timeLeft(run, handled) {
+  const now = Date.now();
+  const recent = state.finishes.filter((t) => now - t < 120000);
+  if (handled < 5 || recent.length < 2) return "";
+  const window = Math.max((now - recent[0]) / 1000, 1);
+  const pace = recent.length / window;
+  const secs = (run.total - handled) / pace;
+  if (!isFinite(secs) || secs <= 0) return "";
+  if (secs < 60) return "Less than a minute left";
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `About ${mins} min left`;
+  const hours = Math.floor(mins / 60);
+  return `About ${hours}h ${mins % 60}m left`;
+}
+
+function pluginStatus(a) {
+  if (!ready()) return ["warn", "Finish setup first"];
+  if (a.pluginSeen) return ["ok", "Plugin connected"];
+  if (a.pluginInstalled) return ["", "Waiting for Studio"];
+  return ["warn", "Plugin not installed"];
+}
+
+function renderIdle() {
+  const a = state.app;
+  if (!a) return;
+
+  const [tone, text] = pluginStatus(a);
+  $("idle-status").className = `status ${tone}`;
+  $("idle-status-text").textContent = text;
+  $("idle-sub").replaceChildren(
+    ready() ? "Open Silk in Studio and press Reupload all." : el("span", {}, "Silk isn't set up yet. ", el("a", { href: "#setup" }, "Finish setup"), " to get going."),
+  );
+
+  const r = a.resume;
+  $("resume").hidden = !r;
+  if (r) {
+    const started = new Date(r.started).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    $("resume-text").textContent = `${r.remaining} ${typeWords[r.assetType] || "assets"} were left from a run started ${started}. Resume uploads the rest, then Reupload all in Studio swaps them in instantly.`;
+  }
+
+  const q = a.quota;
+  const card = $("quota-card");
+  if (q && q.limit) {
+    const used = q.used / q.limit;
+    card.classList.toggle("near", used >= 0.8 && used < 0.95);
+    card.classList.toggle("out", used >= 0.95);
+    countTo($("q-used"), q.used);
+    $("q-limit").textContent = q.limit.toLocaleString();
+    $("q-fill").style.width = `${Math.min(100, used * 100)}%`;
+    const left = Math.max(q.limit - q.used, 0).toLocaleString();
+    const reset = realTime(q.resetAt) ? ` · Resets ${new Date(q.resetAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "";
+    $("q-foot").textContent = `${left} left${reset}`;
+  } else {
+    card.classList.remove("near", "out");
+    $("q-used").textContent = "–";
+    $("q-used").dataset.value = 0;
+    $("q-limit").textContent = "–";
+    $("q-fill").style.width = "0";
+    $("q-foot").textContent = a.userKey ? "Couldn't read your sound quota from Roblox." : "Add your API key in setup to see this.";
+  }
+
+  const month = a.month || {};
+  const top = Math.max(1, ...Object.values(month));
+  $("month-list").replaceChildren(
+    ...["Animation", "Sound", "Mesh", "Image"].map((type) => {
+      const n = month[type] || 0;
+      const count = el("b", { "data-value": 0 }, "0");
+      const fill = el("span");
+      requestAnimationFrame(() => {
+        countTo(count, n);
+        fill.style.width = `${(n / top) * 100}%`;
+      });
+      return el("li", {}, el("span", {}, typeWords[type][0].toUpperCase() + typeWords[type].slice(1)), count, el("div", { class: "mini" }, fill));
+    }),
+  );
+
+  const last = a.lastRun;
+  $("last-card").hidden = !last;
+  if (last) {
+    $("last-text").replaceChildren(
+      el("b", {}, `${last.done} ${typeWords[last.assetType] || "assets"}`),
+      last.failed ? `, ${last.failed} failed` : "",
+      ` · ${ago(last.ended)}`,
+    );
+  }
+}
+
 function secondsUntil(t) {
   if (!t || t.startsWith("0001")) return 0;
   return Math.ceil((new Date(t).getTime() - Date.now()) / 1000);
@@ -80,6 +204,10 @@ function setView() {
     else link.removeAttribute("aria-current");
   }
   if (view === "history") loadHistory();
+  if (view === "run" && !$("run-empty").hidden) {
+    replay($("run-empty"));
+    renderIdle();
+  }
 }
 
 function renderWho() {
@@ -94,7 +222,6 @@ function renderWho() {
   } else {
     text.append("Not signed in");
   }
-  if (a.quota) text.append(el("br"), `Audio ${a.quota.used} of ${a.quota.limit}`);
   who.append(text);
 }
 
@@ -132,10 +259,20 @@ function renderRun() {
   const a = state.app;
   const run = a && a.run;
   renderBanner(run);
-  $("run-empty").hidden = !!run;
-  $("run-live").hidden = !run;
-  $("setup-hint").hidden = !state.app || ready();
-  if (!run) return;
+  const idle = $("run-empty");
+  const live = $("run-live");
+  const wasIdle = !idle.hidden;
+  idle.hidden = !!run;
+  live.hidden = !run;
+  if (!run) {
+    if (!wasIdle || !state.idleShown) {
+      state.idleShown = true;
+      replay(idle);
+    }
+    renderIdle();
+    return;
+  }
+  if (wasIdle) replay(live);
 
   const finished = run.state === "Finished" || run.state === "Cancelled";
   const handled = run.done + run.failed + run.skipped;
@@ -156,6 +293,10 @@ function renderRun() {
   $("thread").classList.toggle("moving", !finished && run.state !== "Paused");
   $("thread").setAttribute("aria-valuemax", run.total);
   $("thread").setAttribute("aria-valuenow", handled);
+
+  const eta = finished || run.state === "Paused" ? "" : timeLeft(run, handled);
+  $("eta").hidden = !eta;
+  $("eta").textContent = eta;
 
   $("btn-pause").hidden = finished;
   $("btn-cancel").hidden = finished;
@@ -195,7 +336,7 @@ function renderRun() {
   $("failures").hidden = failed.length === 0;
   $("fail-count").textContent = failed.length;
   $("fail-list").replaceChildren(
-    ...failed.map((i) => el("li", {}, el("span", {}, `${i.name} (${i.id})`), el("span", {}, i.reason || ""))),
+    ...failed.map((i) => el("li", {}, el("span", {}, `${i.name} (${i.id})`), el("span", {}, i.reason || "", i.retry === false ? el("span", { class: "tag" }, "Retry won't help") : ""))),
   );
 }
 
@@ -232,7 +373,9 @@ function logRow(ev) {
 function addLog(ev) {
   const log = $("log");
   const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
-  log.append(logRow(ev));
+  const row = logRow(ev);
+  if (state.logQuery && !row.textContent.toLowerCase().includes(state.logQuery)) row.classList.add("no-match");
+  log.append(row);
   state.logLines++;
   while (state.logLines > 3000) {
     log.firstChild.remove();
@@ -248,6 +391,7 @@ function applyState(s) {
     if (newRun) {
       $("log").replaceChildren();
       state.logLines = 0;
+      state.finishes = [];
     }
   }
   state.runId = s.run ? s.run.id : null;
@@ -266,7 +410,14 @@ function connect() {
   es.addEventListener("state", (e) => applyState(JSON.parse(e.data)));
   es.addEventListener("item", (e) => {
     const ev = JSON.parse(e.data);
-    if (ev.item) state.items.set(ev.item.id, ev.item);
+    if (ev.item) {
+      const before = state.items.get(ev.item.id);
+      if (terminal.has(ev.item.state) && !(before && terminal.has(before.state))) {
+        state.finishes.push(Date.now());
+        if (state.finishes.length > 500) state.finishes.shift();
+      }
+      state.items.set(ev.item.id, ev.item);
+    }
     schedule();
   });
   es.addEventListener("run", (e) => {
@@ -320,6 +471,24 @@ async function loadHistory() {
   renderHistory();
 }
 
+function toggleIds(button, li, r) {
+  const open = li.querySelector(".run-ids");
+  if (open) {
+    open.remove();
+    button.textContent = "Show ids";
+    return;
+  }
+  button.textContent = "Hide ids";
+  const text = r.pairs.map((p) => `${p.oldId} → ${p.newId}`).join("\n");
+  const copy = el("button", { class: "ghost small", type: "button" }, "Copy all");
+  copy.addEventListener("click", () => {
+    navigator.clipboard.writeText(text).catch(() => {});
+    copy.textContent = "Copied";
+    setTimeout(() => (copy.textContent = "Copy all"), 1200);
+  });
+  li.append(el("div", { class: "run-ids" }, copy, el("pre", {}, text)));
+}
+
 function renderHistory() {
   const runs = state.runs || [];
   const query = $("history-search").value.replace(/\D/g, "");
@@ -346,6 +515,7 @@ function renderHistory() {
             el("div", { class: "when" }, started.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })),
           ),
           el("div", { class: "nums" }, failed.length ? el("b", {}, `${failed.length} failed`) : ""),
+          (r.pairs || []).length ? el("button", { class: "ghost small", type: "button", onclick: (e) => toggleIds(e.currentTarget, li, r) }, "Show ids") : "",
           el("a", { class: "export", href: `/api/runs/${r.id}/export?t=${encodeURIComponent(token)}`, download: "" }, "Export JSON"),
         ),
       );
@@ -463,6 +633,49 @@ $("update-now").addEventListener("click", async () => {
     button.disabled = false;
     button.textContent = "Update now";
     $("msg-update").textContent = err.message;
+  }
+});
+
+$("log-search").addEventListener("input", (e) => {
+  state.logQuery = e.target.value.trim().toLowerCase();
+  for (const row of $("log").children) {
+    row.classList.toggle("no-match", !!state.logQuery && !row.textContent.toLowerCase().includes(state.logQuery));
+  }
+});
+
+$("btn-resume").addEventListener("click", async (e) => {
+  e.currentTarget.disabled = true;
+  try {
+    await post("/api/resume");
+  } catch (err) {
+    $("resume-text").textContent = err.message;
+  }
+  e.currentTarget.disabled = false;
+  refresh();
+});
+
+$("btn-discard").addEventListener("click", async () => {
+  await post("/api/resume/discard").catch(() => {});
+  refresh();
+});
+
+$("export-ids").addEventListener("click", () => {
+  const link = el("a", { href: `/api/ids/export?t=${encodeURIComponent(token)}`, download: "silk-ids.json" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+});
+
+$("import-ids").addEventListener("click", () => $("import-file").click());
+$("import-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const res = await api("/api/ids/import", { method: "POST", body: await file.text() });
+    $("msg-data").textContent = `Imported ${res.added} new ids.`;
+  } catch (err) {
+    $("msg-data").textContent = `Couldn't import: ${err.message}`;
   }
 });
 
