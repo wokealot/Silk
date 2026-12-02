@@ -433,7 +433,8 @@ function renderWho() {
   const text = el("div", { class: "who-text" });
   if (a.user && a.user.id) {
     who.append(a.avatar ? el("img", { src: a.avatar, alt: "" }) : el("img", { alt: "" }));
-    text.append(el("b", {}, a.user.displayName || a.user.name), `@${a.user.name}`);
+    text.append(el("b", {}, a.user.displayName || a.user.name), el("span", { class: "handle" }, `@${a.user.name}`));
+    who.title = `${a.user.displayName || a.user.name} (@${a.user.name})`;
   } else {
     text.append("Not signed in");
   }

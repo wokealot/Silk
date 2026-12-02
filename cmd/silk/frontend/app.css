@@ -54,7 +54,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.shell { display: grid; grid-template-columns: 196px 1fr; height: 100vh; }
+.shell { display: grid; grid-template-columns: 216px 1fr; height: 100vh; }
 
 .rail {
   display: flex;
@@ -546,3 +546,8 @@ a, button, label, [role="button"] { cursor: pointer; }
 .tile .spark-none { grid-column: 1 / -1; height: 38px; margin-top: 12px; display: flex; align-items: flex-end; color: var(--faint); font-size: 12px; }
 .resume .actions button { white-space: nowrap; }
 .resume #btn-resume:disabled { cursor: default; opacity: 0.6; }
+.who { padding: 8px 6px 8px 8px; gap: 9px; }
+.who img { width: 32px; height: 32px; }
+.who b, .who .handle { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who .handle { font-size: 12px; }
+.who-row .gear { width: 30px; height: 30px; }
