@@ -82,9 +82,18 @@
             <ul class="flight" id="flight"></ul>
             <p class="quiet" id="flight-empty">Waiting for the next asset.</p>
           </div>
-          <div>
-            <h2>Log</h2>
-            <div class="log" id="log" tabindex="0" aria-live="polite"></div>
+          <div class="log-panel">
+            <div class="log-head">
+              <h2>Log</h2>
+              <div class="chips" role="group" aria-label="Filter log">
+                <button class="chip" data-filter="all" aria-pressed="true">All</button>
+                <button class="chip" data-filter="success" aria-pressed="false">Uploaded</button>
+                <button class="chip" data-filter="error" aria-pressed="false">Failed</button>
+                <button class="chip" data-filter="warn" aria-pressed="false">Notes</button>
+              </div>
+              <button class="ghost small" id="btn-copy">Copy</button>
+            </div>
+            <div class="log" id="log" data-filter="all" tabindex="0" aria-live="polite"></div>
           </div>
         </div>
 

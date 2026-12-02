@@ -193,12 +193,35 @@ function renderRun() {
   );
 }
 
-function addLog(level, text) {
+function clock() {
+  return new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
+function logRow(ev) {
+  const level = ev.level || "info";
+  const icons = { success: "✓", error: "✕", warn: "!", info: "·" };
+  const row = el("div", { class: `row ${level}` }, el("span", { class: "time" }, clock()), el("span", { class: "icon" }, icons[level] || "·"));
+  const it = ev.item;
+  if (!it) {
+    row.append(el("span", { class: "detail message" }, ev.log));
+    return row;
+  }
+  row.append(el("span", { class: "name", title: it.name }, it.name));
+  if (level === "success") {
+    row.append(el("span", { class: "detail" }, `${it.id}`, el("span", { class: "arrow" }, "→"), el("span", { class: "new" }, `${it.newId}`)));
+  } else {
+    row.append(el("span", { class: "detail" }, `${it.id}  ${it.reason || ev.log}`));
+  }
+  row.dataset.text = ev.log;
+  return row;
+}
+
+function addLog(ev) {
   const log = $("log");
   const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
-  log.append(el("div", { class: level || "" }, text));
+  log.append(logRow(ev));
   state.logLines++;
-  while (state.logLines > 2000) {
+  while (state.logLines > 3000) {
     log.firstChild.remove();
     state.logLines--;
   }
@@ -241,8 +264,7 @@ function connect() {
     schedule();
   });
   es.addEventListener("log", (e) => {
-    const ev = JSON.parse(e.data);
-    addLog(ev.level, ev.log);
+    addLog(JSON.parse(e.data));
   });
   es.onerror = () => {
     es.close();
@@ -387,6 +409,21 @@ $("btn-install").addEventListener("click", async () => {
   }
 });
 $("btn-folder").addEventListener("click", () => post("/api/plugin/open").catch(() => {}));
+
+for (const chip of document.querySelectorAll(".chip")) {
+  chip.addEventListener("click", () => {
+    for (const c of document.querySelectorAll(".chip")) c.setAttribute("aria-pressed", String(c === chip));
+    $("log").dataset.filter = chip.dataset.filter;
+  });
+}
+
+$("btn-copy").addEventListener("click", async () => {
+  const filter = $("log").dataset.filter;
+  const rows = [...$("log").children].filter((r) => filter === "all" || r.classList.contains(filter));
+  await navigator.clipboard.writeText(rows.map((r) => r.dataset.text || r.textContent).join("\n"));
+  $("btn-copy").textContent = "Copied";
+  setTimeout(() => ($("btn-copy").textContent = "Copy"), 1200);
+});
 
 $("btn-pause").addEventListener("click", () => {
   const paused = state.app && state.app.run && state.app.run.state === "Paused";

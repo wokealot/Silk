@@ -441,3 +441,20 @@ func TestTinyIDsSkippedWithoutLookup(t *testing.T) {
 		t.Fatalf("snap %+v calls %d", snap, api.calls)
 	}
 }
+
+func TestLogEventsCarryItem(t *testing.T) {
+	f := newFake()
+	f.anim(110000000000007)
+	r := Start(context.Background(), f, openStore(t), cfg(110000000000007))
+	wait(t, r)
+	for {
+		select {
+		case e := <-r.Events:
+			if e.Kind == "log" && e.Item != nil && e.Item.ID == 110000000000007 && e.Item.NewID != 0 {
+				return
+			}
+		default:
+			t.Fatal("no log event with item")
+		}
+	}
+}

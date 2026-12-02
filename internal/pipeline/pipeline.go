@@ -322,9 +322,9 @@ func (r *Run) end(it *item, s State, reason string, newID int64) bool {
 	n := s2.Done + s2.Failed + s2.Skipped
 	switch s {
 	case StateDone:
-		r.log("success", fmt.Sprintf("[%d/%d] %s (%d) → %d", n, s2.Total, cp.Name, cp.ID, newID))
+		r.emit(Event{Kind: "log", Level: "success", Item: &cp, Log: fmt.Sprintf("[%d/%d] %s (%d) → %d", n, s2.Total, cp.Name, cp.ID, newID)})
 	case StateFailed:
-		r.log("error", fmt.Sprintf("[%d/%d] %s (%d): %s", n, s2.Total, cp.Name, cp.ID, reason))
+		r.emit(Event{Kind: "log", Level: "error", Item: &cp, Log: fmt.Sprintf("[%d/%d] %s (%d): %s", n, s2.Total, cp.Name, cp.ID, reason)})
 	}
 	return true
 }
