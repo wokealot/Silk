@@ -2,7 +2,7 @@
 
 <h1 align="center">Silk</h1>
 
-<p align="center">Moves a game's animations, sounds, meshes and images onto your account, then updates the ids in Studio for you.</p>
+<p align="center">Reupload animations, sounds, meshes and images in Roblox.</p>
 
 <p align="center"><a href="https://github.com/wokealot/Silk/releases/latest"><b>Download Silk.exe</b></a></p>
 
