@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"testing"
+	"time"
 )
 
 func TestCreateAssetMultipart(t *testing.T) {
@@ -116,18 +117,19 @@ func TestCreateQuota(t *testing.T) {
 	}
 }
 
-func TestAudioQuota(t *testing.T) {
+func TestAudioQuotaReadsUploadQuota(t *testing.T) {
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/cloud/v2/users/9/asset-quotas" {
 			t.Errorf("path %s", r.URL.Path)
 		}
 		w.Write([]byte(`{"assetQuotas":[
-			{"quotaType":"RateLimitUpload","assetType":"Decal","usage":1,"capacity":5},
-			{"quotaType":"RateLimitUpload","assetType":"Audio","usage":"64","capacity":"100"}
+			{"quotaType":"RATE_LIMIT_UPLOAD","assetType":"DECAL","usage":1,"capacity":5},
+			{"quotaType":"RATE_LIMIT_CREATOR_STORE_DISTRIBUTE","assetType":"AUDIO","usage":1,"capacity":10},
+			{"quotaType":"RATE_LIMIT_UPLOAD","assetType":"AUDIO","usage":"1240","capacity":"2000","period":"MONTH","usageResetTime":"2026-12-18T00:00:00Z"}
 		]}`))
 	})
-	used, limit, err := c.AudioQuota(context.Background(), "K", 9)
-	if err != nil || used != 64 || limit != 100 {
-		t.Fatalf("%d/%d %v", used, limit, err)
+	q, err := c.AudioQuota(context.Background(), "K", 9)
+	if err != nil || q.Used != 1240 || q.Limit != 2000 || !q.ResetAt.Equal(time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("%+v %v", q, err)
 	}
 }

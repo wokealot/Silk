@@ -11,6 +11,7 @@ import (
 	"net/textproto"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var (
@@ -171,26 +172,33 @@ func (f *flexInt) UnmarshalJSON(b []byte) error {
 	return err
 }
 
-func (c *Client) AudioQuota(ctx context.Context, key string, userID int64) (int, int, error) {
+type Quota struct {
+	Used, Limit int
+	ResetAt     time.Time
+}
+
+func (c *Client) AudioQuota(ctx context.Context, key string, userID int64) (Quota, error) {
 	b, err := c.Do(ctx, Request{Method: "GET", URL: fmt.Sprintf("%s/cloud/v2/users/%d/asset-quotas", c.Hosts.APIs, userID), APIKey: key})
 	if err != nil {
-		return 0, 0, err
+		return Quota{}, err
 	}
 
 	var resp struct {
 		AssetQuotas []struct {
-			AssetType string  `json:"assetType"`
-			Usage     flexInt `json:"usage"`
-			Capacity  flexInt `json:"capacity"`
+			QuotaType      string    `json:"quotaType"`
+			AssetType      string    `json:"assetType"`
+			Usage          flexInt   `json:"usage"`
+			Capacity       flexInt   `json:"capacity"`
+			UsageResetTime time.Time `json:"usageResetTime"`
 		} `json:"assetQuotas"`
 	}
 	if err := json.Unmarshal(b, &resp); err != nil {
-		return 0, 0, err
+		return Quota{}, err
 	}
 	for _, q := range resp.AssetQuotas {
-		if q.AssetType == "Audio" {
-			return int(q.Usage), int(q.Capacity), nil
+		if strings.EqualFold(q.AssetType, "AUDIO") && strings.EqualFold(strings.ReplaceAll(q.QuotaType, "_", ""), "RATELIMITUPLOAD") {
+			return Quota{Used: int(q.Usage), Limit: int(q.Capacity), ResetAt: q.UsageResetTime}, nil
 		}
 	}
-	return 0, 0, nil
+	return Quota{}, nil
 }

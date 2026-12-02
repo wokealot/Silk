@@ -43,8 +43,9 @@ type App struct {
 }
 
 type quotaView struct {
-	Used  int `json:"used"`
-	Limit int `json:"limit"`
+	Used    int       `json:"used"`
+	Limit   int       `json:"limit"`
+	ResetAt time.Time `json:"resetAt"`
 }
 
 type stateView struct {
@@ -204,12 +205,12 @@ func (a *App) currentQuota(force bool) *quotaView {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	used, limit, err := a.client.AudioQuota(ctx, set.UserKey, u.ID)
-	if err != nil || limit == 0 {
+	got, err := a.client.AudioQuota(ctx, set.UserKey, u.ID)
+	if err != nil || got.Limit == 0 {
 		return nil
 	}
 
-	q := &quotaView{Used: used, Limit: limit}
+	q := &quotaView{Used: got.Used, Limit: got.Limit, ResetAt: got.ResetAt}
 	a.mu.Lock()
 	a.quota, a.quotaAt = q, time.Now()
 	a.mu.Unlock()
@@ -358,7 +359,7 @@ func (a *App) saveUserKey(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	if _, _, err := a.client.AudioQuota(ctx, b.Key, u.ID); err != nil {
+	if _, err := a.client.AudioQuota(ctx, b.Key, u.ID); err != nil {
 		fail(w, http.StatusBadRequest, "Roblox rejected that key: "+err.Error())
 		return
 	}
