@@ -86,9 +86,17 @@ body {
 
 .nav svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .nav[data-view="run"] svg { fill: currentColor; stroke: none; }
+.nav { transition: background 0.18s, color 0.18s; }
 .nav:hover { color: var(--text); background: var(--raised); }
 .nav[aria-current="page"] { color: var(--text); background: var(--raised); }
-.nav[aria-current="page"]::before { content: ""; width: 3px; height: 16px; margin-left: -10px; margin-right: 7px; border-radius: 2px; background: var(--accent); }
+.nav::before { content: ""; flex: none; width: 3px; height: 16px; margin-left: -10px; margin-right: 7px; border-radius: 2px; background: var(--accent); transform: scaleY(0); opacity: 0; transition: transform 0.35s cubic-bezier(.3,1.4,.5,1), opacity 0.2s; }
+.nav:hover::before { transform: scaleY(0.35); opacity: 0.35; }
+.nav[aria-current="page"]::before { transform: scaleY(1); opacity: 1; }
+.nav svg { transition: transform 0.4s cubic-bezier(.3,1.4,.5,1); }
+.nav[data-view="run"]:hover svg { transform: translateX(2px) scale(1.1); }
+.nav[data-view="history"]:hover svg { transform: rotate(-50deg); }
+.nav[data-view="setup"]:hover svg { transform: scale(1.18); }
+.nav:active svg { transform: scale(0.9); }
 
 .rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; }
 .queued { color: var(--faint); font-weight: 400; font-size: 12.5px; margin-left: 6px; }
@@ -488,6 +496,8 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
   .status.ok .dot { animation: none; }
 
   .gear:hover { transform: none; }
+  .nav svg, .nav::before { transition: none; }
+  .nav:hover svg { transform: none; }
 }
 
 .run-ids { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--base); animation: fade 0.25s ease both; }
@@ -510,5 +520,7 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
 @media (prefers-reduced-motion: reduce) { .share span { transition: none; } }
 
 body { -webkit-user-select: none; user-select: none; cursor: default; }
-input, textarea, .log, pre, code, #data-dir, #fail-list, #flight, .run-match, .run-fails, .who-text { -webkit-user-select: text; user-select: text; }
+input, textarea, .log, .run-ids pre, code, #data-dir, #fail-list, .run-match, .run-fails { -webkit-user-select: text; user-select: text; cursor: text; }
+img, svg, a { -webkit-user-drag: none; user-drag: none; }
+::selection { background: color-mix(in srgb, var(--sheen-a) 40%, transparent); }
 a, button, label, [role="button"] { cursor: pointer; }
