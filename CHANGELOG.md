@@ -1,3 +1,20 @@
+# 1.0.1
+
+Plugin
+- Fixed the plugin erroring when you add a place id.
+- Switching tabs is instant now. Silk scans the place once in the background and keeps all four tabs ready.
+- Scanning no longer makes Studio stutter.
+- Fixed ids like 0 and 1 being picked up from strings full of zeros.
+- Buttons show what's happening (scanning, checking, starting, reuploading) and ignore extra clicks.
+- The panel scrolls when the dock is small, so Retry and Undo are always reachable.
+- Clearer messages when HTTP requests are off, Silk isn't running, or Silk loses a run. Details go to the Output window.
+- The progress bar is white.
+- The toolbar button has its icon.
+
+App
+- Fixed the preview step failing with a 404.
+- Failed requests from the plugin and failed assets now show in the log and in silk.log.
+
 # 1.0.0
 
 Renamed to Silk and rebuilt both halves.
