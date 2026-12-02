@@ -26,6 +26,15 @@ local Tags = {
 }
 local Wanted = { upload = true, reuploaded = true }
 
+local ImageKinds = {
+	{ Name = "Decals", Classes = { "Decal", "Texture" } },
+	{ Name = "UI", Classes = { "ImageLabel", "ImageButton" } },
+	{ Name = "Particles", Classes = { "ParticleEmitter", "Beam", "Trail" } },
+	{ Name = "Meshes", Classes = { "MeshPart", "SpecialMesh", "FileMesh" } },
+	{ Name = "Sky", Classes = { "Sky" } },
+}
+local DefaultKinds = { Decals = true, UI = true, Particles = true, Meshes = true, Sky = true }
+
 local function Setting(Plugin : Plugin, Key : string, Default : any): any
 	local Value = Plugin:GetSetting(Key)
 	if Value == nil then
@@ -53,6 +62,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local Body = Root.Body
 	local Preview = Root.Preview
 	local RowTemplate = Root.Templates.PlaceRow
+	local ChipTemplate = Root.Templates.Chip
 	local PreviewTemplate = Root.Templates.PreviewRow
 	Root.Templates.Parent = nil
 
@@ -60,6 +70,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local AssetType = Thread:Value(Setting(Plugin, "AssetType", "Animation"))
 	local Sources = Thread:Value(Setting(Plugin, "Sources", DefaultSources))
 	local Places = Thread:Value(Setting(Plugin, "Places", {}))
+	local Kinds = Thread:Value(Setting(Plugin, "ImageKinds", DefaultKinds))
 	local Status = Thread:Value({ Connected = false, Ready = false })
 	local Stats = Thread:Value({ Ids = 0, Instances = 0, Scripts = 0 })
 	local Progress = Thread:Value(0)
@@ -102,6 +113,22 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		return Value
 	end
 
+	local function Classes(Kind : string): { [string]: boolean }?
+		if Kind ~= "Image" then
+			return nil
+		end
+
+		local Allowed = {}
+		for _, Group in ImageKinds do
+			if Kinds:Get()[Group.Name] then
+				for _, ClassName in Group.Classes do
+					Allowed[ClassName] = true
+				end
+			end
+		end
+		return Allowed
+	end
+
 	local Scanning = false
 	local function Rescan()
 		if Scanning then
@@ -110,7 +137,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 		Scanning = true
 		task.defer(function()
-			local Ok, _, Result = pcall(Scanner.Scan, AssetType:Get(), { game }, Sources:Get())
+			local Ok, _, Result = pcall(Scanner.Scan, AssetType:Get(), { game }, Sources:Get(), Classes(AssetType:Get()))
 			if Ok then
 				Stats:Set(Result)
 			end
@@ -175,6 +202,48 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				Rescan()
 			end,
 		}
+	end
+
+	Thread:Configure(Body.Kinds) {
+		Visible = Thread:Do(function(Grab)
+			return Grab(AssetType) == "Image"
+		end),
+	}
+
+	for Index, Group in ImageKinds do
+		local Chip = ChipTemplate:Clone()
+		Chip.Name = Group.Name
+		Chip.LayoutOrder = Index
+		Thread:Add(Chip)
+
+		local function On(Grab)
+			return Grab(Kinds)[Group.Name] == true
+		end
+
+		Thread:Configure(Chip) {
+			Text = Group.Name,
+			BackgroundColor3 = Thread:Do(function(Grab)
+				local Colors = Grab(Palette)
+				return if On(Grab) then Colors.Accent else Colors.Surface
+			end),
+			TextColor3 = Thread:Do(function(Grab)
+				local Colors = Grab(Palette)
+				return if On(Grab) then Colors.AccentInk else Colors.Muted
+			end),
+			Activated = function()
+				if Busy:Get() then
+					return
+				end
+
+				local Next = table.clone(Kinds:Get())
+				Next[Group.Name] = not Next[Group.Name]
+				Kinds:Set(Next)
+				Plugin:SetSetting("ImageKinds", Next)
+				Rescan()
+			end,
+		}
+		Thread:Configure(Chip.Stroke) { Color = Color("Line") }
+		Chip.Parent = Body.Kinds
 	end
 
 	local Captions = { Ids = "Ids", Instances = "Instances", Scripts = "Scripts" }
@@ -387,7 +456,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end
 
 		local Kind = AssetType:Get()
-		local Found, Result = Scanner.Scan(Kind, Roots, Sources:Get())
+		local Found, Result = Scanner.Scan(Kind, Roots, Sources:Get(), Classes(Kind))
 		local Ids = {}
 		for Id in Found do
 			table.insert(Ids, Id)

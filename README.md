@@ -48,6 +48,8 @@ When a run is done you can **retry the ones that failed** or **undo the whole ru
 | Meshes | `MeshPart`, `SpecialMesh`, `FileMesh`, `CharacterMesh` |
 | Images | `Decal`, `Texture`, `ImageLabel`, `ImageButton`, `ParticleEmitter`, `Beam`, `Trail`, mesh textures, `Sky` |
 
+On the Image tab you can pick which kinds to look for: decals, UI images, particles, mesh textures or skies.
+
 It can also look inside scripts, `StringValue`s and number values. You can turn those on or off in the plugin.
 
 ## Good to know

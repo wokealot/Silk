@@ -59,8 +59,12 @@ local function PropertyIds(Item : Instance, Names : { string }): { number }
 	return Ids
 end
 
-local function IdsOf(Item : Instance, Wanted : { [string]: { string } }, Sources : Sources): ({ number }, boolean)
+local function IdsOf(Item : Instance, Wanted : { [string]: { string } }, Sources : Sources, Classes : { [string]: boolean }?): ({ number }, boolean)
 	local Names = Wanted[Item.ClassName]
+	if Names and Classes and not Classes[Item.ClassName] then
+		return {}, false
+	end
+
 	if Names then
 		return PropertyIds(Item, Names), false
 	end
@@ -96,14 +100,14 @@ local function Add(Found : Found, Id : number, Item : Instance)
 	end
 end
 
-local function Scan(AssetType : AssetType, Roots : { Instance }, Sources : Sources): (Found, Stats)
+local function Scan(AssetType : AssetType, Roots : { Instance }, Sources : Sources, Classes : { [string]: boolean }?): (Found, Stats)
 	local Wanted = Properties[AssetType]
 	local Found: Found = {}
 	local Stats: Stats = { Ids = 0, Instances = 0, Scripts = 0 }
 	local Visited = 0
 
 	local function Visit(Item : Instance)
-		local Ids, IsScript = IdsOf(Item, Wanted, Sources)
+		local Ids, IsScript = IdsOf(Item, Wanted, Sources, Classes)
 		for _, Id in Ids do
 			Add(Found, Id, Item)
 		end

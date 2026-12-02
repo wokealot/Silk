@@ -612,6 +612,62 @@
 					]
 				},
 				{
+					"name": "Kinds",
+					"className": "Frame",
+					"properties": {
+						"Size": {
+							"UDim2": [
+								[
+									1,
+									0
+								],
+								[
+									0,
+									0
+								]
+							]
+						},
+						"AutomaticSize": {
+							"Enum": 2
+						},
+						"BackgroundTransparency": {
+							"Float32": 1
+						},
+						"BorderSizePixel": {
+							"Int32": 0
+						},
+						"LayoutOrder": {
+							"Int32": 3
+						},
+						"Visible": {
+							"Bool": false
+						}
+					},
+					"children": [
+						{
+							"name": "Layout",
+							"className": "UIListLayout",
+							"properties": {
+								"FillDirection": {
+									"Enum": 0
+								},
+								"Wraps": {
+									"Bool": true
+								},
+								"Padding": {
+									"UDim": [
+										0,
+										6
+									]
+								},
+								"SortOrder": {
+									"Enum": 2
+								}
+							}
+						}
+					]
+				},
+				{
 					"name": "Counts",
 					"className": "Frame",
 					"properties": {
@@ -634,7 +690,7 @@
 							"Float32": 1
 						},
 						"LayoutOrder": {
-							"Int32": 3
+							"Int32": 4
 						}
 					},
 					"children": [
@@ -1161,7 +1217,7 @@
 							"Float32": 1
 						},
 						"LayoutOrder": {
-							"Int32": 4
+							"Int32": 5
 						},
 						"AutomaticSize": {
 							"Enum": 2
@@ -1851,7 +1907,7 @@
 							"Float32": 1
 						},
 						"LayoutOrder": {
-							"Int32": 5
+							"Int32": 6
 						}
 					},
 					"children": [
@@ -2238,7 +2294,7 @@
 							"Float32": 1
 						},
 						"LayoutOrder": {
-							"Int32": 6
+							"Int32": 7
 						}
 					},
 					"children": [
@@ -2405,7 +2461,7 @@
 							"Float32": 1
 						},
 						"LayoutOrder": {
-							"Int32": 7
+							"Int32": 8
 						}
 					},
 					"children": [
@@ -2662,7 +2718,7 @@
 							"Enum": 2
 						},
 						"LayoutOrder": {
-							"Int32": 8
+							"Int32": 9
 						}
 					}
 				},
@@ -2705,7 +2761,7 @@
 							"Bool": false
 						},
 						"LayoutOrder": {
-							"Int32": 9
+							"Int32": 10
 						},
 						"Visible": {
 							"Bool": false
@@ -2777,7 +2833,7 @@
 							"Bool": false
 						},
 						"LayoutOrder": {
-							"Int32": 10
+							"Int32": 11
 						},
 						"Visible": {
 							"Bool": false
@@ -3766,6 +3822,90 @@
 									"Vector2": [
 										1,
 										0
+									]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "Chip",
+					"className": "TextButton",
+					"properties": {
+						"Text": {
+							"String": ""
+						},
+						"Size": {
+							"UDim2": [
+								[
+									0,
+									0
+								],
+								[
+									0,
+									24
+								]
+							]
+						},
+						"AutomaticSize": {
+							"Enum": 1
+						},
+						"BorderSizePixel": {
+							"Int32": 0
+						},
+						"AutoButtonColor": {
+							"Bool": false
+						},
+						"FontFace": {
+							"Font": {
+								"family": "rbxasset://fonts/families/BuilderSans.json",
+								"weight": "Medium",
+								"style": "Normal"
+							}
+						},
+						"TextSize": {
+							"Float32": 12
+						}
+					},
+					"children": [
+						{
+							"name": "Corner",
+							"className": "UICorner",
+							"properties": {
+								"CornerRadius": {
+									"UDim": [
+										0,
+										6
+									]
+								}
+							}
+						},
+						{
+							"name": "Stroke",
+							"className": "UIStroke",
+							"properties": {
+								"ApplyStrokeMode": {
+									"Enum": 1
+								},
+								"Thickness": {
+									"Float32": 1
+								}
+							}
+						},
+						{
+							"name": "Padding",
+							"className": "UIPadding",
+							"properties": {
+								"PaddingLeft": {
+									"UDim": [
+										0,
+										10
+									]
+								},
+								"PaddingRight": {
+									"UDim": [
+										0,
+										10
 									]
 								}
 							}

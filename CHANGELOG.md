@@ -18,6 +18,7 @@ App
 
 Plugin
 - Rewritten from scratch with a new panel. Follows Studio light and dark.
+- Image tab has filters for decals, UI images, particles, mesh textures and skies, so you only reupload the kinds you want.
 - Shows what it found before uploading. Ids you own, or of the wrong type, start unchecked.
 - Retry failed and Undo last run buttons.
 - Mesh parts are swapped in place with ApplyMesh, so children, joints and properties are kept.
