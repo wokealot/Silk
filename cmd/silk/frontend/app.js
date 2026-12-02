@@ -72,10 +72,11 @@ function schedule() {
 
 function setView() {
   const view = (location.hash || "#run").slice(1);
-  for (const v of ["run", "history", "settings"]) {
+  for (const v of ["run", "history", "setup", "settings"]) {
+    const link = document.querySelector(`[data-view="${v}"]`);
     $(`view-${v}`).hidden = v !== view;
-    document.querySelector(`[data-view="${v}"]`).toggleAttribute("aria-current", v === view);
-    if (v === view) document.querySelector(`[data-view="${v}"]`).setAttribute("aria-current", "page");
+    if (v === view) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
   }
   if (view === "history") loadHistory();
 }
@@ -93,12 +94,18 @@ function renderWho() {
   if (a.quota) who.append(el("br"), `Audio ${a.quota.used} of ${a.quota.limit}`);
 }
 
-function setupHint() {
+function setupSteps() {
   const a = state.app;
-  if (!a) return "";
-  if (!a.user || !a.user.id) return "Add your cookie in Settings first.";
-  if (!a.userKey) return "Add an API key in Settings first.";
-  return "";
+  return {
+    cookie: !!(a && a.user && a.user.id),
+    key: !!(a && a.userKey),
+    plugin: !!(a && (a.pluginSeen || a.pluginInstalled)),
+  };
+}
+
+function ready() {
+  const s = setupSteps();
+  return s.cookie && s.key;
 }
 
 function renderBanner(run) {
@@ -123,7 +130,7 @@ function renderRun() {
   renderBanner(run);
   $("run-empty").hidden = !!run;
   $("run-live").hidden = !run;
-  $("setup-hint").textContent = setupHint();
+  $("setup-hint").hidden = !state.app || ready();
   if (!run) return;
 
   const finished = run.state === "Finished" || run.state === "Cancelled";
@@ -209,10 +216,13 @@ function applyState(s) {
   }
   state.runId = s.run ? s.run.id : null;
   for (const i of s.items || []) state.items.set(i.id, i);
+  const first = !state.app;
   state.app = s;
   renderWho();
   renderSettings();
+  renderSetup();
   schedule();
+  if (first && !ready() && !location.hash) location.hash = "#setup";
 }
 
 function connect() {
@@ -279,13 +289,33 @@ async function loadHistory() {
   );
 }
 
+function renderSetup() {
+  const a = state.app;
+  if (!a) return;
+  const s = setupSteps();
+  $("step-cookie").classList.toggle("done", s.cookie);
+  $("step-key").classList.toggle("done", s.key);
+  $("step-plugin").classList.toggle("done", !!a.pluginSeen);
+  $("state-cookie").textContent = s.cookie
+    ? `Connected as ${a.user.displayName || a.user.name} (@${a.user.name}). Click to switch accounts.`
+    : "Silk downloads assets with your login cookie.";
+  $("state-key").textContent = s.key ? `Key saved (${a.userKey}). Click to replace it.` : "Uploads go through Roblox Open Cloud, which needs a key.";
+  $("state-plugin").textContent = a.pluginSeen
+    ? "Plugin connected."
+    : a.pluginInstalled
+      ? "Installed. Restart Studio and open the Silk panel from the Plugins tab."
+      : "The plugin finds ids in your place and swaps the new ones in.";
+  $("btn-install").textContent = a.pluginInstalled ? "Reinstall plugin" : "Install plugin";
+  const all = s.cookie && s.key && a.pluginSeen;
+  $("setup-done").hidden = !all;
+  $("setup-badge").hidden = ready();
+}
+
 function renderSettings() {
   const a = state.app;
   if (!a) return;
-  $("account-line").textContent = a.user && a.user.id
-    ? `Signed in as ${a.user.displayName || a.user.name} (@${a.user.name}). Paste a new cookie to switch accounts.`
-    : "Silk downloads assets with your account cookie.";
-  $("key-current").textContent = a.userKey ? `saved ${a.userKey}` : "";
+  $("fact-account").textContent = a.user && a.user.id ? `${a.user.displayName || a.user.name} (@${a.user.name})` : "Not connected";
+  $("fact-key").textContent = a.userKey || "Not added";
   if (document.activeElement !== $("port")) $("port").value = a.port;
   $("data-dir").textContent = `Settings and history live in ${a.dataDir}. Your cookie and keys are encrypted there.`;
 
@@ -321,12 +351,14 @@ function bindForm(formId, msgId, run) {
 bindForm("form-cookie", "msg-cookie", async () => {
   const user = await post("/api/cookie", { cookie: $("cookie").value });
   $("cookie").value = "";
-  return `Signed in as ${user.displayName || user.name}`;
+  $("step-cookie").classList.remove("open");
+  return `Connected as ${user.displayName || user.name}`;
 });
 
 bindForm("form-key", "msg-key", async () => {
   await post("/api/key", { key: $("key").value.trim() });
   $("key").value = "";
+  $("step-key").classList.remove("open");
   return "Key saved";
 });
 
@@ -334,6 +366,27 @@ bindForm("form-port", "msg-port", async () => {
   await post("/api/port", { port: Number($("port").value) });
   return "Saved. Restart Silk to use the new port.";
 });
+
+for (const id of ["step-cookie", "step-key"]) {
+  $(id).querySelector(".step-head").addEventListener("click", () => {
+    if ($(id).classList.contains("done")) $(id).classList.toggle("open");
+  });
+}
+
+$("btn-install").addEventListener("click", async () => {
+  const msg = $("msg-plugin");
+  msg.className = "msg";
+  try {
+    await post("/api/plugin/install");
+    msg.textContent = "Installed. Restart Roblox Studio to load it.";
+    msg.classList.add("ok");
+    refresh();
+  } catch (err) {
+    msg.textContent = err.message;
+    msg.classList.add("bad");
+  }
+});
+$("btn-folder").addEventListener("click", () => post("/api/plugin/open").catch(() => {}));
 
 $("btn-pause").addEventListener("click", () => {
   const paused = state.app && state.app.run && state.app.run.state === "Paused";

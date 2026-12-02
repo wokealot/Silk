@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 
 	"context"
 
@@ -23,9 +24,10 @@ type Server struct {
 	version string
 	user    func() roblox.User
 
-	mu   sync.Mutex
-	runs map[string]*pipeline.Run
-	cur  *pipeline.Run
+	mu       sync.Mutex
+	runs     map[string]*pipeline.Run
+	cur      *pipeline.Run
+	lastPing time.Time
 }
 
 type startBody struct {
@@ -46,6 +48,12 @@ func (s *Server) Current() *pipeline.Run {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cur
+}
+
+func (s *Server) PluginSeen() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Since(s.lastPing) < 5*time.Second
 }
 
 func (s *Server) Close() {
@@ -87,6 +95,9 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.lastPing = time.Now()
+	s.mu.Unlock()
 	ready, why := s.readiness()
 	u := s.user()
 	out := map[string]any{

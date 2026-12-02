@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -47,6 +48,10 @@ type stateView struct {
 	Run       *pipeline.RunSnapshot `json:"run"`
 	Items     []pipeline.Item       `json:"items"`
 	Quota     *quotaView            `json:"quota"`
+
+	PluginInstalled bool   `json:"pluginInstalled"`
+	PluginSeen      bool   `json:"pluginSeen"`
+	PluginsDir      string `json:"pluginsDir"`
 }
 
 func readJSON(r *http.Request, v any) error {
@@ -70,6 +75,21 @@ func (a *App) routes(mux *http.ServeMux) {
 	api.HandleFunc("POST /api/cookie", a.saveCookie)
 	api.HandleFunc("POST /api/key", a.saveUserKey)
 	api.HandleFunc("POST /api/port", a.setPort)
+	api.HandleFunc("POST /api/plugin/install", func(w http.ResponseWriter, r *http.Request) {
+		if err := installPlugin(pluginsDir()); err != nil {
+			fail(w, http.StatusInternalServerError, "couldn't write the plugin: "+err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	api.HandleFunc("POST /api/plugin/open", func(w http.ResponseWriter, r *http.Request) {
+		os.MkdirAll(pluginsDir(), 0o755)
+		if err := openFolder(pluginsDir()); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	api.HandleFunc("POST /api/run/{action}", a.runAction)
 	api.HandleFunc("GET /api/runs", a.runs)
 	api.HandleFunc("GET /api/runs/{id}/export", a.export)
@@ -136,6 +156,9 @@ func (a *App) snapshot() stateView {
 		v.Run, v.Items = &snap, run.Items()
 	}
 	v.Quota = a.currentQuota(false)
+	v.PluginsDir = pluginsDir()
+	v.PluginInstalled = pluginInstalled(v.PluginsDir)
+	v.PluginSeen = a.srv.PluginSeen()
 	return v
 }
 

@@ -214,3 +214,15 @@ func TestUnknownRun(t *testing.T) {
 		t.Fatalf("code %d", resp.StatusCode)
 	}
 }
+
+func TestPluginSeen(t *testing.T) {
+	s, srv := setup(t, &fake{}, store.Settings{})
+	if s.PluginSeen() {
+		t.Fatal("seen before any request")
+	}
+	resp, _ := http.Get(srv.URL + "/status")
+	resp.Body.Close()
+	if !s.PluginSeen() {
+		t.Fatal("not seen after /status")
+	}
+}

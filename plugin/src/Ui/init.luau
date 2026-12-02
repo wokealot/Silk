@@ -8,6 +8,8 @@ local Scanner = require(script.Parent.Scanner)
 local Swapper = require(script.Parent.Swapper)
 local Theme = require(script.Parent.Theme)
 
+local PointingHand = "rbxasset://SystemCursors/PointingHand"
+
 local Glide = Faye.Info(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local Snap = Faye.SpringInfo(0.45, 4, 0.8)
 
@@ -57,6 +59,16 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 	local Connection = Link.new(Setting(Plugin, "Port", 38073))
 	Cleaner:Add(Connection)
+
+	local Mouse = Plugin:GetMouse()
+	local function Pointer(Button : GuiButton, Owner : any)
+		Owner:Connect(Button.MouseEnter, function()
+			Mouse.Icon = PointingHand
+		end)
+		Owner:Connect(Button.MouseLeave, function()
+			Mouse.Icon = ""
+		end)
+	end
 
 	local function Color(Key : string)
 		return Thread:Do(function(Grab)
@@ -268,6 +280,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 					SavePlaces(Next)
 				end,
 			}
+			Pointer(Row.Remove, RowThread)
 			Row.Parent = PlacesFrame.List
 		end
 	end)
@@ -430,6 +443,12 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	Connection:Watch(function(Current)
 		Status:Set(Current)
 	end)
+
+	for _, Item in Root:GetDescendants() do
+		if Item:IsA("GuiButton") then
+			Pointer(Item, Cleaner)
+		end
+	end
 
 	Root.Parent = Widget
 	Rescan()

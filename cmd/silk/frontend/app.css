@@ -2,21 +2,21 @@
 
 :root {
   color-scheme: dark;
-  --base: #16131d;
-  --surface: #1e1a27;
-  --raised: #272233;
-  --line: #342d40;
-  --text: #efe9f4;
-  --muted: #a39ab1;
-  --faint: #6f6680;
-  --accent: #cbbcff;
-  --accent-ink: #1d1530;
-  --ok: #8fe3b6;
-  --bad: #ff96a3;
-  --wait: #f5c97a;
-  --sheen-a: #cbbcff;
-  --sheen-b: #ffd9ea;
-  --sheen-c: #bdeeff;
+  --base: #0b0b0c;
+  --surface: #131315;
+  --raised: #1d1d20;
+  --line: #29292d;
+  --text: #f4f4f5;
+  --muted: #a1a1a8;
+  --faint: #66666d;
+  --accent: #f4f4f5;
+  --accent-ink: #0b0b0c;
+  --ok: #8fdcb0;
+  --bad: #ff8f8f;
+  --wait: #f2c879;
+  --sheen-a: #c9c0ff;
+  --sheen-b: #ffd6e8;
+  --sheen-c: #c2f0ff;
   --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: "Cascadia Mono", Consolas, monospace;
@@ -25,21 +25,21 @@
 @media (prefers-color-scheme: light) {
   :root {
     color-scheme: light;
-    --base: #f7f4fa;
+    --base: #fafafa;
     --surface: #ffffff;
-    --raised: #efe9f6;
-    --line: #e1d8eb;
-    --text: #1d1726;
-    --muted: #6c627d;
-    --faint: #a59cb3;
-    --accent: #6a4fd8;
+    --raised: #f0f0f1;
+    --line: #e4e4e7;
+    --text: #0b0b0c;
+    --muted: #55555c;
+    --faint: #a1a1a8;
+    --accent: #0b0b0c;
     --accent-ink: #ffffff;
     --ok: #138a55;
-    --bad: #c8334a;
+    --bad: #c62f3f;
     --wait: #a36508;
-    --sheen-a: #8a72f0;
-    --sheen-b: #e889b5;
-    --sheen-c: #4fb6dc;
+    --sheen-a: #8f7ff2;
+    --sheen-b: #ec86b6;
+    --sheen-c: #4cb9e2;
   }
 }
 
@@ -139,7 +139,7 @@ input:focus { border-color: var(--accent); outline: none; }
 input.narrow { flex: 0 0 140px; }
 
 .empty { padding: 90px 0 0; max-width: 460px; }
-.empty .spool { width: 260px; height: 90px; margin-bottom: 18px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.6s cubic-bezier(.6,.1,.2,1) .15s forwards; }
+.empty .spool { width: 260px; height: 90px; margin-bottom: 18px; fill: none; stroke: url(#sheen); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.6s cubic-bezier(.6,.1,.2,1) .15s forwards; }
 @keyframes draw { to { stroke-dashoffset: 0; } }
 .empty p { color: var(--muted); }
 .hint { color: var(--wait) !important; }
@@ -279,3 +279,41 @@ input.narrow { flex: 0 0 140px; }
   .thread.moving .thread-fill { animation: none; }
   .thread-fill { transition: none; }
 }
+
+.s-a { stop-color: var(--sheen-a); }
+.s-b { stop-color: var(--sheen-b); }
+.s-c { stop-color: var(--sheen-c); }
+
+.badge { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--wait); }
+
+.steps { list-style: none; padding: 0; margin: 28px 0 0; max-width: 720px; counter-reset: step; }
+.step { counter-increment: step; padding: 22px 0; border-bottom: 1px solid var(--line); }
+.step:last-child { border-bottom: none; }
+.step-head { display: flex; gap: 14px; align-items: flex-start; }
+.step-head h2 { margin: 2px 0 2px; font-size: 15px; }
+.mark {
+  flex: 0 0 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 1px solid var(--line); color: var(--muted);
+  font: 600 13px/1 var(--font);
+}
+.mark::before { content: counter(step); }
+.step.done .mark { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
+.step.done .mark::before { content: "✓"; }
+.state { margin: 0; color: var(--muted); font-size: 13px; }
+.step.done .state { color: var(--ok); }
+.step-body { margin: 14px 0 0 42px; }
+.step.done .step-body { display: none; }
+.step.done.open .step-body { display: block; }
+.step.done .step-head { cursor: pointer; }
+.how { margin: 0; padding-left: 20px; color: var(--text); line-height: 1.75; }
+.how li::marker { color: var(--faint); }
+.note { margin: 12px 0 0; padding: 10px 12px; border-left: 2px solid var(--line); color: var(--muted); font-size: 13px; max-width: 62ch; }
+.row.inline { margin-bottom: 4px; }
+kbd { font: 600 11.5px var(--font); padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--surface); }
+code { font: 12.5px var(--mono); background: var(--raised); padding: 1px 5px; border-radius: 5px; }
+.done-line { margin-top: 26px; color: var(--ok); font-weight: 600; }
+
+.facts { display: grid; grid-template-columns: 140px 1fr; gap: 8px 16px; margin: 12px 0 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }

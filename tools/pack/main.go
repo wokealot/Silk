@@ -363,6 +363,9 @@ func main() {
 	if len(os.Args) > 1 {
 		out = os.Args[1]
 	}
+	if len(os.Args) > 2 {
+		project = os.Args[2]
+	}
 	pack := Pack
 	if strings.HasSuffix(out, ".luau") {
 		pack = PackLuau

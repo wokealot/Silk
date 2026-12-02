@@ -36,6 +36,10 @@ func openWindow(url, profile string) error {
 	return exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 }
 
+func openFolder(path string) error {
+	return exec.Command("explorer", path).Start()
+}
+
 func fatal(msg string) {
 	user32 := syscall.NewLazyDLL("user32.dll")
 	text, _ := syscall.UTF16PtrFromString(msg)

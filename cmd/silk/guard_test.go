@@ -100,3 +100,16 @@ func TestMaskKey(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestInstallPlugin(t *testing.T) {
+	dir := t.TempDir() + "/Roblox/Plugins"
+	if pluginInstalled(dir) {
+		t.Fatal("installed before install")
+	}
+	if err := installPlugin(dir); err != nil {
+		t.Fatal(err)
+	}
+	if !pluginInstalled(dir) {
+		t.Fatal("not installed")
+	}
+}
