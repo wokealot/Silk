@@ -35,7 +35,7 @@ jobs:
           cp cmd/silk/plugin/Silk.rbxmx Silk.rbxmx
 
       - name: Release notes
-        run: awk '/^# /{n++} n==1' CHANGELOG.md | tail -n +2 > notes.md
+        run: awk '/^---$/{exit} /^# /{n++} n==1' CHANGELOG.md | tail -n +2 > notes.md
 
       - name: Publish
         env:
