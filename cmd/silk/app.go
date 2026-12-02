@@ -68,6 +68,9 @@ type stateView struct {
 	Resume          *resumeView    `json:"resume"`
 	Month           map[string]int `json:"month"`
 	LastRun         *lastRunView   `json:"lastRun"`
+	Daily           []dayView      `json:"daily"`
+	Recent          []lastRunView  `json:"recent"`
+	Totals          totalsView     `json:"totals"`
 }
 
 type resumeView struct {
@@ -283,6 +286,10 @@ func (a *App) snapshot() stateView {
 	v.Avatar = a.avatar(v.User.ID)
 	if runs, err := a.st.Runs(); err == nil {
 		v.Month, v.LastRun = monthStats(runs, time.Now()), lastRun(runs)
+		v.Daily, v.Recent, v.Totals = dailyStats(runs, time.Now(), time.Local), recentRuns(runs, 5), totalStats(runs)
+	}
+	for _, ids := range a.st.ExportIDs() {
+		v.Totals.Remembered += len(ids)
 	}
 	if act, ok := a.st.LoadActive(); ok && act.UserID == v.User.ID && !a.running() {
 		v.Resume = &resumeView{AssetType: act.AssetType, Remaining: len(act.Remaining), Started: act.Started}

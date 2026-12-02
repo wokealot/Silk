@@ -93,6 +93,7 @@ function replay(node) {
   node.classList.remove("enter");
   void node.offsetWidth;
   node.classList.add("enter");
+  state.idleKey = null;
 }
 
 function timeLeft(run, handled) {
@@ -117,6 +118,217 @@ function pluginStatus(a) {
   return ["warn", "Plugin not installed"];
 }
 
+const kinds = ["Animation", "Sound", "Mesh", "Image"];
+const kindVar = { Animation: "--type-animation", Sound: "--type-sound", Mesh: "--type-mesh", Image: "--type-image" };
+const kindIcon = {
+  Animation: '<path d="M8 5.5v13l10.5-6.5z"/>',
+  Sound: '<path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  Mesh: '<path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>',
+  Image: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m20.5 16-5-5-8 8"/>',
+};
+const svgNS = "http://www.w3.org/2000/svg";
+
+function svg(tag, attrs = {}) {
+  const node = document.createElementNS(svgNS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+
+function chip(kind) {
+  const node = el("span", { class: "chip", style: `--series: var(${kindVar[kind]})` });
+  node.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${kindIcon[kind]}</svg>`;
+  return node;
+}
+
+function plural(kind, n) {
+  const word = typeWords[kind] || "assets";
+  return n === 1 ? word.replace(/s$/, "") : word;
+}
+
+function title(word) {
+  return word[0].toUpperCase() + word.slice(1);
+}
+
+function spark(values) {
+  const w = 200, h = 38, max = Math.max(1, ...values);
+  const pts = values.map((v, i) => [(i / (values.length - 1)) * w, h - (v / max) * (h - 3) - 1.5]);
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
+  const node = svg("svg", { class: "spark", viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "none", "aria-hidden": "true" });
+  node.append(svg("path", { class: "area", d: `${line} L${w} ${h} L0 ${h} Z` }), svg("path", { class: "line", d: line, pathLength: 1, "vector-effect": "non-scaling-stroke" }));
+  return node;
+}
+
+function renderTiles(a) {
+  const month = a.month || {};
+  const daily = a.daily || [];
+  $("tiles").replaceChildren(
+    ...kinds.map((kind, i) => {
+      const num = el("span", { class: "num", "data-value": 0 }, "0");
+      requestAnimationFrame(() => countTo(num, month[kind] || 0));
+      const values = daily.slice(-14).map((d) => d.counts[kind] || 0);
+      return el(
+        "article",
+        { class: "card tile", style: `--series: var(${kindVar[kind]}); --i:${i + 2}` },
+        chip(kind),
+        el("span", { class: "label" }, title(typeWords[kind])),
+        num,
+        values.length > 1 ? spark(values) : "",
+      );
+    }),
+  );
+}
+
+function niceMax(n) {
+  if (n <= 4) return 4;
+  const step = Math.pow(10, Math.floor(Math.log10(n)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * step >= n) return m * step;
+  return 10 * step;
+}
+
+function renderChart(a) {
+  const days = a.daily || [];
+  const box = $("chart");
+  const tip = $("chart-tip");
+  const w = Math.max(box.clientWidth, 300), h = box.clientHeight || 230;
+  const left = 34, bottom = 22, top = 6;
+  const plotW = w - left, plotH = h - bottom - top;
+  const totals = days.map((d) => kinds.reduce((t, k) => t + (d.counts[k] || 0), 0));
+  const max = niceMax(Math.max(0, ...totals));
+  const root = svg("svg", { viewBox: `0 0 ${w} ${h}`, role: "img", "aria-label": "Uploads per day for the last 30 days" });
+
+  const grid = svg("g", { class: "grid" });
+  const axis = svg("g", { class: "axis" });
+  for (let i = 0; i <= 2; i++) {
+    const v = (max / 2) * i;
+    const y = top + plotH - (v / max) * plotH;
+    grid.append(svg("line", { x1: left, x2: w, y1: y, y2: y }));
+    const label = svg("text", { x: left - 8, y: y + 4, "text-anchor": "end" });
+    label.textContent = v.toLocaleString();
+    axis.append(label);
+  }
+  root.append(grid, axis);
+
+  const slot = plotW / Math.max(days.length, 1);
+  const barW = Math.max(3, Math.min(18, slot - 2));
+  const fmt = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+  days.forEach((d, i) => {
+    const x = left + i * slot + (slot - barW) / 2;
+    const col = svg("g", { class: "col" });
+    col.append(svg("rect", { class: "hover", x: left + i * slot, y: top, width: slot, height: plotH, rx: 4 }));
+    const clipId = `bar-${i}`;
+    const fullH = (totals[i] / max) * plotH;
+    if (fullH > 0) {
+      const clip = svg("clipPath", { id: clipId });
+      clip.append(svg("rect", { x, y: top + plotH - fullH, width: barW, height: fullH + 4, rx: 4 }));
+      col.append(clip);
+      const bars = svg("g", { "clip-path": `url(#${clipId})` });
+      let y = top + plotH;
+      for (const k of kinds) {
+        const n = d.counts[k] || 0;
+        if (!n) continue;
+        const segH = (n / max) * plotH;
+        y -= segH;
+        bars.append(svg("rect", { class: "seg", x, y: y + 1, width: barW, height: Math.max(segH - 2, 1), fill: `var(${kindVar[k]})`, style: `animation-delay:${i * 18}ms` }));
+      }
+      col.append(bars);
+    }
+    const hit = svg("rect", { class: "hit", x: left + i * slot, y: top, width: slot, height: plotH + bottom });
+    col.append(hit);
+    hit.addEventListener("mouseenter", () => {
+      col.classList.add("on");
+      tip.replaceChildren(
+        el("b", {}, `${fmt(d.date)} · ${totals[i].toLocaleString()} total`),
+        ...kinds.map((k) => el("div", {}, el("span", { class: "sw", style: `--series: var(${kindVar[k]})` }), el("span", {}, title(typeWords[k])), el("span", {}, (d.counts[k] || 0).toLocaleString()))),
+      );
+      tip.hidden = false;
+      const cx = left + i * slot + slot / 2;
+      const tw = tip.offsetWidth;
+      tip.style.left = `${Math.min(Math.max(cx - tw / 2 + box.offsetLeft, box.offsetLeft), box.offsetLeft + w - tw)}px`;
+      tip.style.top = `${box.offsetTop - 8 + Math.max(0, top + plotH - (totals[i] / max) * plotH - tip.offsetHeight)}px`;
+    });
+    hit.addEventListener("mouseleave", () => {
+      col.classList.remove("on");
+      tip.hidden = true;
+    });
+    root.append(col);
+  });
+
+  for (const i of [0, Math.floor(days.length / 2), days.length - 1]) {
+    if (!days[i]) continue;
+    const label = svg("text", { x: left + i * slot + slot / 2, y: h - 4, "text-anchor": i === 0 ? "start" : i === days.length - 1 ? "end" : "middle" });
+    label.textContent = i === days.length - 1 ? "Today" : fmt(days[i].date);
+    axis.append(label);
+  }
+
+  if (!totals.some(Boolean)) {
+    const note = svg("text", { class: "empty-note", x: left + plotW / 2, y: top + plotH / 2 });
+    note.textContent = "Nothing uploaded in the last 30 days yet";
+    root.append(note);
+  }
+
+  const table = el("table", { class: "sr-only" }, el("tr", {}, el("th", {}, "Day"), ...kinds.map((k) => el("th", {}, title(typeWords[k])))));
+  for (const d of days) table.append(el("tr", {}, el("td", {}, d.date), ...kinds.map((k) => el("td", {}, String(d.counts[k] || 0)))));
+  box.replaceChildren(root, table);
+
+  $("legend").replaceChildren(...kinds.map((k) => el("li", {}, el("span", { class: "sw", style: `--series: var(${kindVar[k]})` }), title(typeWords[k]))));
+}
+
+function renderQuota(a) {
+  const q = a.quota;
+  const card = $("quota-card");
+  card.classList.remove("near", "out", "unknown");
+  $("q-warn").hidden = true;
+  if (q && q.limit) {
+    const used = q.used / q.limit;
+    if (used >= 0.95) card.classList.add("out");
+    else if (used >= 0.8) card.classList.add("near");
+    if (used >= 0.8) {
+      $("q-warn").hidden = false;
+      $("q-warn").textContent = used >= 1 ? "⛔ Out of sound uploads" : used >= 0.95 ? "⛔ Almost out of sound uploads" : "⚠ Getting close to the cap";
+    }
+    countTo($("q-used"), q.used);
+    $("q-limit").textContent = q.limit.toLocaleString();
+    requestAnimationFrame(() => ($("q-ring").style.strokeDasharray = `${Math.min(100, used * 100)} 100`));
+    const left = Math.max(q.limit - q.used, 0).toLocaleString();
+    const reset = realTime(q.resetAt) ? ` · Resets ${new Date(q.resetAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "";
+    $("q-foot").textContent = `${left} left${reset}`;
+    return;
+  }
+  card.classList.add("unknown");
+  $("q-used").textContent = "–";
+  $("q-used").dataset.value = 0;
+  $("q-limit").textContent = "–";
+  $("q-ring").style.strokeDasharray = "0 100";
+  $("q-foot").textContent = a.userKey ? "Couldn't read your sound quota from Roblox." : "Add your API key in setup to see this.";
+}
+
+function renderRecent(a) {
+  const runs = a.recent || [];
+  $("recent-none").hidden = runs.length > 0;
+  $("recent-list").replaceChildren(
+    ...runs.map((r, i) =>
+      el(
+        "li",
+        { style: `--series: var(${kindVar[r.assetType] || "--muted"}); animation-delay:${400 + i * 60}ms` },
+        chip(r.assetType),
+        el("span", {}, el("b", {}, `${r.done.toLocaleString()} ${plural(r.assetType, r.done)}`)),
+        r.failed ? el("span", { class: "bad-pill" }, `${r.failed} failed`) : el("span"),
+        el("span", { class: "when" }, ago(r.ended)),
+      ),
+    ),
+  );
+}
+
+function renderTotals(a) {
+  const t = a.totals || { reuploaded: 0, failed: 0, runs: 0, remembered: 0 };
+  countTo($("t-done"), t.reuploaded);
+  $("t-runs").textContent = t.runs.toLocaleString();
+  $("t-ids").textContent = t.remembered.toLocaleString();
+  const tried = t.reuploaded + t.failed;
+  $("t-rate").textContent = tried ? `${Math.round((t.reuploaded / tried) * 1000) / 10}%` : "–";
+}
+
 function renderIdle() {
   const a = state.app;
   if (!a) return;
@@ -124,6 +336,8 @@ function renderIdle() {
   const [tone, text] = pluginStatus(a);
   $("idle-status").className = `status ${tone}`;
   $("idle-status-text").textContent = text;
+  const name = a.user && (a.user.displayName || a.user.name);
+  $("idle-title").textContent = name ? `Hey ${name} 👋` : "Ready to reupload";
   $("idle-sub").replaceChildren(
     ready() ? "Open Silk in Studio and press Reupload all." : el("span", {}, "Silk isn't set up yet. ", el("a", { href: "#setup" }, "Finish setup"), " to get going."),
   );
@@ -132,55 +346,22 @@ function renderIdle() {
   $("resume").hidden = !r;
   if (r) {
     const started = new Date(r.started).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-    $("resume-text").textContent = `${r.remaining} ${typeWords[r.assetType] || "assets"} were left from a run started ${started}. Resume uploads the rest, then Reupload all in Studio swaps them in instantly.`;
+    $("resume-text").textContent = `${r.remaining} ${plural(r.assetType, r.remaining)} were left from a run started ${started}. Resume uploads the rest, then Reupload all in Studio swaps them in instantly.`;
   }
 
-  const q = a.quota;
-  const card = $("quota-card");
-  if (q && q.limit) {
-    const used = q.used / q.limit;
-    card.classList.toggle("near", used >= 0.8 && used < 0.95);
-    card.classList.toggle("out", used >= 0.95);
-    countTo($("q-used"), q.used);
-    $("q-limit").textContent = q.limit.toLocaleString();
-    $("q-fill").style.width = `${Math.min(100, used * 100)}%`;
-    const left = Math.max(q.limit - q.used, 0).toLocaleString();
-    const reset = realTime(q.resetAt) ? ` · Resets ${new Date(q.resetAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : "";
-    $("q-foot").textContent = `${left} left${reset}`;
-  } else {
-    card.classList.remove("near", "out");
-    $("q-used").textContent = "–";
-    $("q-used").dataset.value = 0;
-    $("q-limit").textContent = "–";
-    $("q-fill").style.width = "0";
-    $("q-foot").textContent = a.userKey ? "Couldn't read your sound quota from Roblox." : "Add your API key in setup to see this.";
-  }
-
-  const month = a.month || {};
-  const top = Math.max(1, ...Object.values(month));
-  $("month-list").replaceChildren(
-    ...["Animation", "Sound", "Mesh", "Image"].map((type) => {
-      const n = month[type] || 0;
-      const count = el("b", { "data-value": 0 }, "0");
-      const fill = el("span");
-      requestAnimationFrame(() => {
-        countTo(count, n);
-        fill.style.width = `${(n / top) * 100}%`;
-      });
-      return el("li", {}, el("span", {}, typeWords[type][0].toUpperCase() + typeWords[type].slice(1)), count, el("div", { class: "mini" }, fill));
-    }),
-  );
-
-  const last = a.lastRun;
-  $("last-card").hidden = !last;
-  if (last) {
-    $("last-text").replaceChildren(
-      el("b", {}, `${last.done} ${typeWords[last.assetType] || "assets"}`),
-      last.failed ? `, ${last.failed} failed` : "",
-      ` · ${ago(last.ended)}`,
-    );
-  }
+  const key = JSON.stringify([a.month, a.daily, a.quota, a.recent, a.totals]);
+  if (key === state.idleKey) return;
+  state.idleKey = key;
+  renderTiles(a);
+  renderChart(a);
+  renderQuota(a);
+  renderRecent(a);
+  renderTotals(a);
 }
+
+window.addEventListener("resize", () => {
+  if (state.app && !$("run-empty").hidden) renderChart(state.app);
+});
 
 function secondsUntil(t) {
   if (!t || t.startsWith("0001")) return 0;
