@@ -1,3 +1,21 @@
+# 2.0.0 - Silk
+
+Renamed to Silk and rebuilt both halves.
+
+App
+- New desktop window replaces the console. Shows every asset's step, rate limit waits, and lets you pause, cancel or skip a stuck asset.
+- Uploads stay under Open Cloud's limits instead of hitting 429 over and over, which is what made runs look stuck.
+- Sounds now upload through Open Cloud. Animations and meshes already did.
+- Group games use that group's API key.
+- Cookie and keys are saved encrypted. Past runs are kept in History.
+- Assets that were already reuploaded are swapped instantly on later runs.
+- Fixed retries sending empty bodies, the censored audio retry uploading nothing, a crash in the sound path, and creator games only reading the first page.
+
+Plugin
+- Rewritten from scratch with a new panel. Follows Studio light and dark.
+- Mesh parts are swapped in place with ApplyMesh, so children, joints and properties are kept.
+- Removed the old theme system.
+
 # [1.4.1](https://github.com/kartFr/Asset-Reuploader/releases/tag/1.4.1) - September 15th, 2025
 - Got rid of atomic writing (very naive to put that in lmaooo)
 - (actually) Fixed mesh changing colors.

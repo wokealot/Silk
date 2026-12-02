@@ -1,44 +1,29 @@
-<div align="center">
-        <img src="https://github.com/user-attachments/assets/4e753b87-3069-4a8f-824b-69fc910584c5" alt="Icon" />
-    <br><br>
-    <a href="https://github.com/kartFr/Colossium/releases/latest"><img src="https://img.shields.io/github/downloads/kartfr/Colossium/total?color=yellow" alt="Latest download" /></a>
-    <a href="https://github.com/kartFr/Colossium/releases/latest"><img src="https://img.shields.io/github/v/release/kartfr/Colossium?color=yellow" alt="Latest release" /></a>
-    <a href="https://discord.gg/XTEtUqPTat"><img src="https://img.shields.io/discord/1238572493925646347?label=discord&logo=discord&logoColor=white&color=yellow" alt="Discord" /></a>
-    <a href="https://github.com/kartFr/Colossium?tab=GPL-3.0-1-ov-file"><img src="https://img.shields.io/github/license/kartFr/Colossium?color=yellow" alt="License" /></a>
-</div>
+# Silk
 
-#
+Reuploads the animations, sounds and meshes a Roblox place uses but doesn't own, then swaps the new IDs back into the place. Silk is two parts: `Silk.exe`, a small desktop app that does the downloading and uploading, and the Silk plugin for Roblox Studio, which finds the IDs and swaps them.
 
-Roblox asset reuploader using a [roblox plugin](https://create.roblox.com/store/asset/89096096219225/Colossium) and go.
+Use it for assets you have the rights to: your own uploads on an old account, games you've taken over, or work made for a project you're on.
 
-Intended to reupload assets since you are unable to use assets if another account owns them.
-
-### Community
-
-Join the [discord](https://discord.gg/XTEtUqPTat) and interact with the community. We have:
-
-- Reuploader themes
-- Reuploader support
-- Coding support
-- Early access to updates when supporting me
-- Advertise your game/discord server
-
-### Currently supported assets
+## Supported assets
 
 - Animations
-- Audio (paid, join discord)
-- Meshes (paid)
+- Sounds
+- Meshes
 
-## Contributing
+## Setup
 
-ALL contributions are welcome. Feel free to make a pull/fork at any time. Please read the [contribution guide](https://github.com/kartFr/Colossium/blob/main/CONTRIBUTING.md).
+1. Run `Silk.exe`. It opens its own window.
+2. In Settings, paste your `.ROBLOSECURITY` cookie and an Open Cloud API key with Assets read and write. For group games, add an API key made under that group too.
+3. Put `Silk.rbxmx` in your Studio plugins folder and open the Silk panel from the Plugins tab.
+4. In Studio, enable HTTP requests for the place and allow the plugin's script injection prompt.
 
-The [discord](https://discord.gg/XTEtUqPTat) does have a dedicated suggestions channel. If you do have a feature request please do put it in there. But, you do have free will, so choose whichever.
+Uploads go through Open Cloud and stay under Roblox's rate limits. Audio has a monthly upload quota, shown in the app.
 
-If you do need help with anything from stupid questions(pls no) to setting up a fork feel free to DM me on discord, my tag is alekfart.
+## Building
+
+- App: Go 1.24 or newer. `go build -ldflags="-H windowsgui" -o Silk.exe ./cmd/silk`
+- Plugin: `go run ./tools/pack` writes `Silk.rbxmx`, or use Rojo with `plugin/default.project.json`.
 
 ## License
 
-Copyright (c) 2024, kartFr
-
-Licensed under the [GPL-3.0](https://github.com/kartFr/Colossium/blob/main/LICENSE.txt) license.
+Based on kartFr's Asset-Reuploader (GPL-3.0). Silk is licensed under the GPL-3.0 as well; see `LICENSE`.
