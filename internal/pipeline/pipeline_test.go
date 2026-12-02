@@ -1,0 +1,396 @@
+package pipeline
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/wokealot/Silk/internal/roblox"
+	"github.com/wokealot/Silk/internal/store"
+)
+
+type fakeAPI struct {
+	mu        sync.Mutex
+	info      map[int64]roblox.AssetInfo
+	places    []int64
+	locate    func(ids []int64, place int64) ([]roblox.Location, error)
+	create    func(r roblox.CreateRequest) (roblox.Operation, error)
+	getOp     func(path string) (roblox.Operation, error)
+	locates   [][]int64
+	creates   []roblox.CreateRequest
+	nextAsset int64
+}
+
+func newFake() *fakeAPI {
+	f := &fakeAPI{info: map[int64]roblox.AssetInfo{}, nextAsset: 1000}
+	f.locate = func(ids []int64, place int64) ([]roblox.Location, error) {
+		out := make([]roblox.Location, len(ids))
+		for i, id := range ids {
+			out[i] = roblox.Location{AssetID: id, URL: "https://cdn/x"}
+		}
+		return out, nil
+	}
+	f.create = func(r roblox.CreateRequest) (roblox.Operation, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.nextAsset++
+		return roblox.Operation{Path: "operations/op", Done: true, AssetID: f.nextAsset}, nil
+	}
+	f.getOp = func(path string) (roblox.Operation, error) { return roblox.Operation{Done: true, AssetID: 1}, nil }
+	return f
+}
+
+func (f *fakeAPI) anim(ids ...int64) {
+	for _, id := range ids {
+		f.info[id] = roblox.AssetInfo{ID: id, Name: "Anim", TypeID: 24, CreatorType: "User", CreatorID: 77}
+	}
+}
+
+func (f *fakeAPI) AssetsInfo(ctx context.Context, ids []int64) ([]roblox.AssetInfo, error) {
+	var out []roblox.AssetInfo
+	for _, id := range ids {
+		if i, ok := f.info[id]; ok {
+			out = append(out, i)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAPI) Locate(ctx context.Context, ids []int64, place int64) ([]roblox.Location, error) {
+	f.mu.Lock()
+	f.locates = append(f.locates, append([]int64(nil), ids...))
+	f.mu.Unlock()
+	return f.locate(ids, place)
+}
+
+func (f *fakeAPI) CreatorPlaces(ctx context.Context, t string, id int64) ([]int64, error) {
+	return f.places, nil
+}
+
+func (f *fakeAPI) Download(ctx context.Context, url string) ([]byte, error) {
+	return []byte("data"), nil
+}
+
+func (f *fakeAPI) CreateAsset(ctx context.Context, key string, r roblox.CreateRequest) (roblox.Operation, error) {
+	f.mu.Lock()
+	f.creates = append(f.creates, r)
+	f.mu.Unlock()
+	return f.create(r)
+}
+
+func (f *fakeAPI) GetOperation(ctx context.Context, key, path string) (roblox.Operation, error) {
+	return f.getOp(path)
+}
+
+func fastLimits() Limits {
+	return Limits{Create: 60000, Poll: 60000, Locate: 60000, Info: 60000}
+}
+
+func cfg(ids ...int64) Config {
+	return Config{AssetType: "Animation", IDs: ids, PlaceID: 5, CreatorType: "Group", CreatorID: 9, Key: "K", Limits: fastLimits()}
+}
+
+func openStore(t *testing.T) *store.Store {
+	s, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func wait(t *testing.T, r *Run) RunSnapshot {
+	t.Helper()
+	select {
+	case <-r.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatalf("run did not finish: %+v", r.Snapshot())
+	}
+	return r.Snapshot()
+}
+
+func notDone(f *fakeAPI) {
+	base := f.create
+	f.create = func(r roblox.CreateRequest) (roblox.Operation, error) {
+		op, err := base(r)
+		op.Done = false
+		return op, err
+	}
+}
+
+func TestHappyPath(t *testing.T) {
+	f := newFake()
+	f.anim(1, 2, 3)
+	st := openStore(t)
+	r := Start(context.Background(), f, st, cfg(1, 2, 3))
+	snap := wait(t, r)
+	if snap.Done != 3 || snap.Failed != 0 {
+		t.Fatalf("snap %+v", snap)
+	}
+	pairs, next, done := r.Results(0)
+	if len(pairs) != 3 || next != 3 || !done {
+		t.Fatalf("results %v %d %v", pairs, next, done)
+	}
+	if _, ok := st.MapGet(1, "Group:9"); !ok {
+		t.Fatal("map cache not filled")
+	}
+	if f.creates[0].GroupID != 9 || f.creates[0].ContentType != "model/x-rbxm" || f.creates[0].AssetType != "Animation" {
+		t.Fatalf("create %+v", f.creates[0])
+	}
+	runs, _ := st.Runs()
+	if len(runs) != 1 || len(runs[0].Pairs) != 3 {
+		t.Fatalf("history %+v", runs)
+	}
+}
+
+func TestUserUploadUsesUserID(t *testing.T) {
+	f := newFake()
+	f.anim(1)
+	c := cfg(1)
+	c.CreatorType, c.CreatorID, c.UserID = "User", 50, 50
+	wait(t, Start(context.Background(), f, openStore(t), c))
+	if f.creates[0].UserID != 50 || f.creates[0].GroupID != 0 {
+		t.Fatalf("create %+v", f.creates[0])
+	}
+}
+
+func TestCacheHitSkipsAPI(t *testing.T) {
+	f := newFake()
+	f.anim(1)
+	st := openStore(t)
+	st.MapPut(1, "Group:9", 555)
+	r := Start(context.Background(), f, st, cfg(1))
+	snap := wait(t, r)
+	pairs, _, _ := r.Results(0)
+	if snap.Done != 1 || len(f.creates) != 0 || len(pairs) != 1 || pairs[0].NewID != 555 {
+		t.Fatalf("snap %+v creates %d pairs %v", snap, len(f.creates), pairs)
+	}
+}
+
+func TestDropsWrongTypeAndDupes(t *testing.T) {
+	f := newFake()
+	f.anim(5)
+	f.info[6] = roblox.AssetInfo{ID: 6, TypeID: 3, CreatorType: "User", CreatorID: 77}
+	r := Start(context.Background(), f, openStore(t), cfg(5, 5, 6))
+	snap := wait(t, r)
+	if len(f.locates) != 1 || len(f.locates[0]) != 1 || f.locates[0][0] != 5 {
+		t.Fatalf("locates %v", f.locates)
+	}
+	if snap.Total != 2 || snap.Skipped != 1 {
+		t.Fatalf("snap %+v", snap)
+	}
+}
+
+func TestSkipsOwnAssets(t *testing.T) {
+	f := newFake()
+	f.info[8] = roblox.AssetInfo{ID: 8, TypeID: 24, CreatorType: "Group", CreatorID: 9}
+	r := Start(context.Background(), f, openStore(t), cfg(8))
+	snap := wait(t, r)
+	if snap.Skipped != 1 || len(f.locates) != 0 {
+		t.Fatalf("snap %+v", snap)
+	}
+}
+
+func TestNoPlaceFailsFast(t *testing.T) {
+	f := newFake()
+	f.anim(1)
+	f.locate = func(ids []int64, place int64) ([]roblox.Location, error) {
+		return []roblox.Location{{AssetID: ids[0], Error: "User is not authorized to access Asset."}}, nil
+	}
+	c := cfg(1)
+	c.PlaceID = 0
+	start := time.Now()
+	r := Start(context.Background(), f, openStore(t), c)
+	snap := wait(t, r)
+	if time.Since(start) > time.Second || snap.Failed != 1 {
+		t.Fatalf("snap %+v after %s", snap, time.Since(start))
+	}
+	if reason := r.Items()[0].Reason; !strings.Contains(reason, "no place to download through") {
+		t.Fatalf("reason %q", reason)
+	}
+}
+
+func TestPlacesTriedInOrder(t *testing.T) {
+	f := newFake()
+	f.anim(1, 2)
+	f.places = []int64{100, 200}
+	var mu sync.Mutex
+	var tried []int64
+	f.locate = func(ids []int64, place int64) ([]roblox.Location, error) {
+		mu.Lock()
+		tried = append(tried, place)
+		mu.Unlock()
+		out := make([]roblox.Location, len(ids))
+		for i, id := range ids {
+			out[i] = roblox.Location{AssetID: id, Error: "nope"}
+			if place == 200 {
+				out[i].URL = "https://cdn/x"
+			}
+		}
+		return out, nil
+	}
+	c := cfg(1, 2)
+	c.PlaceID = 0
+	snap := wait(t, Start(context.Background(), f, openStore(t), c))
+	if snap.Done != 2 || len(tried) < 2 || tried[0] != 100 || tried[1] != 200 {
+		t.Fatalf("snap %+v tried %v", snap, tried)
+	}
+}
+
+func TestCookieExpiredPauses(t *testing.T) {
+	f := newFake()
+	f.anim(1)
+	var mu sync.Mutex
+	calls := 0
+	base := f.locate
+	f.locate = func(ids []int64, place int64) ([]roblox.Location, error) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			return nil, roblox.ErrCookieInvalid
+		}
+		return base(ids, place)
+	}
+	r := Start(context.Background(), f, openStore(t), cfg(1))
+	deadline := time.Now().Add(2 * time.Second)
+	for r.Snapshot().State != StatePaused {
+		if time.Now().After(deadline) {
+			t.Fatalf("never paused: %+v", r.Snapshot())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if r.Snapshot().Reason != "cookie expired" {
+		t.Fatalf("reason %q", r.Snapshot().Reason)
+	}
+	r.Resume()
+	if snap := wait(t, r); snap.Done != 1 {
+		t.Fatalf("snap %+v", snap)
+	}
+}
+
+func TestRateLimitPausesOnlyCreate(t *testing.T) {
+	f := newFake()
+	f.anim(1)
+	first := true
+	notDone(f)
+	base := f.create
+	f.create = func(r roblox.CreateRequest) (roblox.Operation, error) {
+		if first {
+			first = false
+			return roblox.Operation{}, &roblox.RateLimitError{RetryAfter: 300 * time.Millisecond}
+		}
+		return base(r)
+	}
+	f.getOp = func(string) (roblox.Operation, error) { return roblox.Operation{Done: true, AssetID: 9}, nil }
+	c := cfg(1)
+	c.Key = "rate-key"
+	snap := wait(t, Start(context.Background(), f, openStore(t), c))
+	if snap.Done != 1 {
+		t.Fatalf("snap %+v", snap)
+	}
+	b := bucketsFor("rate-key", c.Limits)
+	if !b.poll.PausedUntil().IsZero() || b.create.PausedUntil().IsZero() {
+		t.Fatal("wrong bucket paused")
+	}
+}
+
+func TestSkip(t *testing.T) {
+	f := newFake()
+	f.anim(1)
+	notDone(f)
+	f.getOp = func(string) (roblox.Operation, error) { return roblox.Operation{Done: false}, nil }
+	r := Start(context.Background(), f, openStore(t), cfg(1))
+	deadline := time.Now().Add(2 * time.Second)
+	for r.Items()[0].State != StateProcessing {
+		if time.Now().After(deadline) {
+			t.Fatal("never reached processing")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	r.Skip(1)
+	snap := wait(t, r)
+	if snap.Skipped != 1 || r.Items()[0].State != StateSkipped {
+		t.Fatalf("snap %+v", snap)
+	}
+}
+
+func TestWatchdog(t *testing.T) {
+	old := watchdog
+	watchdog = 200 * time.Millisecond
+	defer func() { watchdog = old }()
+
+	f := newFake()
+	f.anim(1)
+	notDone(f)
+	f.getOp = func(string) (roblox.Operation, error) { return roblox.Operation{Done: false}, nil }
+	r := Start(context.Background(), f, openStore(t), cfg(1))
+	snap := wait(t, r)
+	if snap.Failed != 1 || r.Items()[0].Reason != "stuck at Processing" {
+		t.Fatalf("snap %+v item %+v", snap, r.Items()[0])
+	}
+}
+
+func TestModeratedRetriesCensored(t *testing.T) {
+	f := newFake()
+	f.anim(1)
+	first := true
+	base := f.create
+	f.create = func(r roblox.CreateRequest) (roblox.Operation, error) {
+		if first {
+			first = false
+			return roblox.Operation{}, roblox.ErrModerated
+		}
+		return base(r)
+	}
+	snap := wait(t, Start(context.Background(), f, openStore(t), cfg(1)))
+	if snap.Done != 1 || len(f.creates) != 2 || f.creates[1].Name != "[Censored]" {
+		t.Fatalf("snap %+v creates %+v", snap, f.creates)
+	}
+}
+
+func TestQuotaFailsItem(t *testing.T) {
+	f := newFake()
+	f.info[1] = roblox.AssetInfo{ID: 1, Name: "s", TypeID: 3, CreatorType: "User", CreatorID: 77}
+	f.create = func(roblox.CreateRequest) (roblox.Operation, error) { return roblox.Operation{}, roblox.ErrQuota }
+	c := cfg(1)
+	c.AssetType = "Sound"
+	r := Start(context.Background(), f, openStore(t), c)
+	snap := wait(t, r)
+	if snap.Failed != 1 || !strings.Contains(r.Items()[0].Reason, "quota") {
+		t.Fatalf("snap %+v", snap)
+	}
+	if f.creates[0].AssetType != "Audio" || f.creates[0].ContentType != "audio/mpeg" {
+		t.Fatalf("create %+v", f.creates[0])
+	}
+}
+
+func TestCancel(t *testing.T) {
+	f := newFake()
+	f.anim(1)
+	notDone(f)
+	f.getOp = func(string) (roblox.Operation, error) { return roblox.Operation{}, nil }
+	r := Start(context.Background(), f, openStore(t), cfg(1))
+	time.Sleep(50 * time.Millisecond)
+	r.Cancel()
+	snap := wait(t, r)
+	if snap.State != StateCancelled {
+		t.Fatalf("snap %+v", snap)
+	}
+}
+
+func TestSniffAudio(t *testing.T) {
+	cases := map[string]string{
+		"OggS....":                    "audio/ogg",
+		"fLaC....":                    "audio/flac",
+		"RIFF\x00\x00\x00\x00WAVEfmt": "audio/wav",
+		"ID3\x03....":                 "audio/mpeg",
+	}
+	for in, want := range cases {
+		if got := sniffAudioType([]byte(in)); got != want {
+			t.Errorf("%q: got %s want %s", in, got, want)
+		}
+	}
+}

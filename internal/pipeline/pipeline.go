@@ -1,0 +1,844 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/wokealot/Silk/internal/limit"
+	"github.com/wokealot/Silk/internal/roblox"
+	"github.com/wokealot/Silk/internal/store"
+)
+
+type State string
+
+const (
+	StateQueued     State = "Queued"
+	StateInfo       State = "Info"
+	StateLocate     State = "Locate"
+	StateDownload   State = "Download"
+	StateUpload     State = "Upload"
+	StateProcessing State = "Processing"
+	StateDone       State = "Done"
+	StateFailed     State = "Failed"
+	StateSkipped    State = "Skipped"
+)
+
+type RunState string
+
+const (
+	StateRunning   RunState = "Running"
+	StatePaused    RunState = "Paused"
+	StateFinished  RunState = "Finished"
+	StateCancelled RunState = "Cancelled"
+)
+
+var watchdog = 3 * time.Minute
+
+const (
+	creatorWorkers = 4
+	downloadSlots  = 8
+	uploadSlots    = 16
+	censoredName   = "[Censored]"
+	noPlaceReason  = "no place to download through, add one under Place ids"
+)
+
+type Limits struct {
+	Create, Poll, Locate, Info int
+}
+
+func (l Limits) withDefaults() Limits {
+	if l.Create == 0 {
+		l.Create = 115
+	}
+	if l.Poll == 0 {
+		l.Poll = 280
+	}
+	if l.Locate == 0 {
+		l.Locate = 120
+	}
+	if l.Info == 0 {
+		l.Info = 100
+	}
+	return l
+}
+
+type keyBuckets struct {
+	create, poll *limit.Bucket
+}
+
+var (
+	bucketMu     sync.Mutex
+	keyed        = map[string]*keyBuckets{}
+	locateBucket *limit.Bucket
+	infoBucket   *limit.Bucket
+)
+
+func bucketsFor(key string, l Limits) *keyBuckets {
+	l = l.withDefaults()
+	bucketMu.Lock()
+	defer bucketMu.Unlock()
+	b, ok := keyed[key]
+	if !ok {
+		b = &keyBuckets{create: limit.NewBucket(l.Create), poll: limit.NewBucket(l.Poll)}
+		keyed[key] = b
+	}
+	if locateBucket == nil {
+		locateBucket, infoBucket = limit.NewBucket(l.Locate), limit.NewBucket(l.Info)
+	}
+	return b
+}
+
+var assetTypes = map[string]struct {
+	TypeID      int32
+	CloudType   string
+	ContentType string
+	Label       string
+}{
+	"Animation": {24, "Animation", "model/x-rbxm", "animation"},
+	"Sound":     {3, "Audio", "", "sound"},
+	"Mesh":      {4, "Mesh", "model/x-file-mesh-data", "mesh"},
+}
+
+type API interface {
+	AssetsInfo(ctx context.Context, ids []int64) ([]roblox.AssetInfo, error)
+	Locate(ctx context.Context, ids []int64, placeID int64) ([]roblox.Location, error)
+	CreatorPlaces(ctx context.Context, creatorType string, creatorID int64) ([]int64, error)
+	Download(ctx context.Context, url string) ([]byte, error)
+	CreateAsset(ctx context.Context, key string, r roblox.CreateRequest) (roblox.Operation, error)
+	GetOperation(ctx context.Context, key, path string) (roblox.Operation, error)
+}
+
+type Config struct {
+	AssetType   string
+	IDs         []int64
+	PlaceID     int64
+	PlaceIDs    []int64
+	CreatorType string
+	CreatorID   int64
+	UserID      int64
+	Key         string
+	Limits      Limits
+}
+
+type Item struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	State     State     `json:"state"`
+	Reason    string    `json:"reason,omitempty"`
+	NewID     int64     `json:"newId,omitempty"`
+	WaitUntil time.Time `json:"waitUntil"`
+}
+
+type RunSnapshot struct {
+	ID        string    `json:"id"`
+	AssetType string    `json:"assetType"`
+	State     RunState  `json:"state"`
+	Reason    string    `json:"reason,omitempty"`
+	Total     int       `json:"total"`
+	Done      int       `json:"done"`
+	Failed    int       `json:"failed"`
+	Skipped   int       `json:"skipped"`
+	Started   time.Time `json:"started"`
+}
+
+type Event struct {
+	Kind  string       `json:"kind"`
+	Item  *Item        `json:"item,omitempty"`
+	Run   *RunSnapshot `json:"run,omitempty"`
+	Log   string       `json:"log,omitempty"`
+	Level string       `json:"level,omitempty"`
+}
+
+type item struct {
+	Item
+	info    roblox.AssetInfo
+	changed time.Time
+	ctx     context.Context
+	cancel  context.CancelFunc
+}
+
+func (it *item) terminal() bool {
+	return it.State == StateDone || it.State == StateFailed || it.State == StateSkipped
+}
+
+type Run struct {
+	ID     string
+	Events chan Event
+
+	api     API
+	st      *store.Store
+	cfg     Config
+	target  string
+	ctx     context.Context
+	cancel  context.CancelFunc
+	keyB    *keyBuckets
+	dlSlots chan struct{}
+	upSlots chan struct{}
+
+	watchdog time.Duration
+
+	mu       sync.Mutex
+	items    []*item
+	byID     map[int64]*item
+	pairs    []store.Pair
+	state    RunState
+	reason   string
+	started  time.Time
+	gate     chan struct{}
+	finished bool
+	done     chan struct{}
+}
+
+func Start(ctx context.Context, api API, st *store.Store, cfg Config) *Run {
+	ctx, cancel := context.WithCancel(ctx)
+	gate := make(chan struct{})
+	close(gate)
+	r := &Run{
+		ID:       strconv.FormatInt(time.Now().UnixNano(), 36),
+		Events:   make(chan Event, 4096),
+		api:      api,
+		st:       st,
+		cfg:      cfg,
+		target:   fmt.Sprintf("%s:%d", cfg.CreatorType, cfg.CreatorID),
+		ctx:      ctx,
+		cancel:   cancel,
+		keyB:     bucketsFor(cfg.Key, cfg.Limits),
+		watchdog: watchdog,
+		dlSlots:  make(chan struct{}, downloadSlots),
+		upSlots:  make(chan struct{}, uploadSlots),
+		byID:     map[int64]*item{},
+		state:    StateRunning,
+		started:  time.Now(),
+		gate:     gate,
+		done:     make(chan struct{}),
+	}
+
+	for _, id := range cfg.IDs {
+		if _, dup := r.byID[id]; dup {
+			continue
+		}
+		ictx, icancel := context.WithCancel(ctx)
+		it := &item{Item: Item{ID: id, Name: strconv.FormatInt(id, 10), State: StateQueued}, changed: time.Now(), ctx: ictx, cancel: icancel}
+		r.items = append(r.items, it)
+		r.byID[id] = it
+	}
+
+	go r.run()
+	return r
+}
+
+func (r *Run) Done() <-chan struct{} { return r.done }
+
+func (r *Run) emit(e Event) {
+	select {
+	case r.Events <- e:
+	default:
+	}
+}
+
+func (r *Run) snapshotLocked() RunSnapshot {
+	s := RunSnapshot{ID: r.ID, AssetType: r.cfg.AssetType, State: r.state, Reason: r.reason, Total: len(r.items), Started: r.started}
+	for _, it := range r.items {
+		switch it.State {
+		case StateDone:
+			s.Done++
+		case StateFailed:
+			s.Failed++
+		case StateSkipped:
+			s.Skipped++
+		}
+	}
+	return s
+}
+
+func (r *Run) Snapshot() RunSnapshot {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.snapshotLocked()
+}
+
+func (r *Run) emitRunLocked() {
+	s := r.snapshotLocked()
+	r.emit(Event{Kind: "run", Run: &s})
+}
+
+func (r *Run) Items() []Item {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]Item, len(r.items))
+	for i, it := range r.items {
+		out[i] = it.Item
+	}
+	return out
+}
+
+func (r *Run) Results(after int) ([]store.Pair, int, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	after = min(max(after, 0), len(r.pairs))
+	return append([]store.Pair(nil), r.pairs[after:]...), len(r.pairs), r.finished
+}
+
+func (r *Run) log(level, msg string) {
+	r.emit(Event{Kind: "log", Level: level, Log: msg})
+}
+
+func (r *Run) set(it *item, s State) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if it.terminal() {
+		return false
+	}
+	it.State, it.changed, it.WaitUntil = s, time.Now(), time.Time{}
+	cp := it.Item
+	r.emit(Event{Kind: "item", Item: &cp})
+	return true
+}
+
+func (r *Run) end(it *item, s State, reason string, newID int64) bool {
+	r.mu.Lock()
+	if it.terminal() {
+		r.mu.Unlock()
+		return false
+	}
+	it.State, it.Reason, it.NewID, it.changed, it.WaitUntil = s, reason, newID, time.Now(), time.Time{}
+	if s == StateDone {
+		r.pairs = append(r.pairs, store.Pair{OldID: it.ID, NewID: newID})
+	}
+	cp := it.Item
+	s2 := r.snapshotLocked()
+	r.mu.Unlock()
+
+	it.cancel()
+	r.emit(Event{Kind: "item", Item: &cp})
+	r.emit(Event{Kind: "run", Run: &s2})
+
+	n := s2.Done + s2.Failed + s2.Skipped
+	switch s {
+	case StateDone:
+		r.log("success", fmt.Sprintf("[%d/%d] %s (%d) → %d", n, s2.Total, cp.Name, cp.ID, newID))
+	case StateFailed:
+		r.log("error", fmt.Sprintf("[%d/%d] %s (%d): %s", n, s2.Total, cp.Name, cp.ID, reason))
+	}
+	return true
+}
+
+func (r *Run) complete(it *item, newID int64) {
+	if err := r.st.MapPut(it.ID, r.target, newID); err != nil {
+		r.log("warn", "could not save id map: "+err.Error())
+	}
+	r.end(it, StateDone, "", newID)
+}
+
+func (r *Run) fail(it *item, reason string) { r.end(it, StateFailed, reason, 0) }
+
+func (r *Run) skip(it *item, reason string) { r.end(it, StateSkipped, reason, 0) }
+
+func (r *Run) Skip(id int64) {
+	r.mu.Lock()
+	it := r.byID[id]
+	r.mu.Unlock()
+	if it != nil {
+		r.skip(it, "skipped")
+	}
+}
+
+func (r *Run) Pause(reason string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.state != StateRunning {
+		if r.state == StatePaused && reason != "" {
+			r.reason = reason
+		}
+		return
+	}
+	r.state, r.reason = StatePaused, reason
+	r.gate = make(chan struct{})
+	r.emitRunLocked()
+	if reason != "" {
+		r.log("warn", "paused: "+reason)
+	}
+}
+
+func (r *Run) Resume() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.state != StatePaused {
+		return
+	}
+	r.state, r.reason = StateRunning, ""
+	now := time.Now()
+	for _, it := range r.items {
+		it.changed = now
+	}
+	close(r.gate)
+	r.emitRunLocked()
+}
+
+func (r *Run) Cancel() {
+	r.mu.Lock()
+	if r.state == StateFinished || r.state == StateCancelled {
+		r.mu.Unlock()
+		return
+	}
+	if r.state == StatePaused {
+		close(r.gate)
+	}
+	r.state, r.reason = StateCancelled, ""
+	r.mu.Unlock()
+	r.cancel()
+}
+
+func (r *Run) waitGate(ctx context.Context) error {
+	r.mu.Lock()
+	g := r.gate
+	r.mu.Unlock()
+	select {
+	case <-g:
+		return ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func transient(err error) bool {
+	var ne net.Error
+	var se *roblox.StatusError
+	return errors.As(err, &ne) || errors.Is(err, io.ErrUnexpectedEOF) || (errors.As(err, &se) && se.Code >= 500)
+}
+
+func (r *Run) call(ctx context.Context, it *item, b *limit.Bucket, fn func() error) error {
+	retries, limited := 0, 0
+	for {
+		if err := r.waitGate(ctx); err != nil {
+			return err
+		}
+		if b != nil {
+			if err := b.Wait(ctx); err != nil {
+				return err
+			}
+		}
+
+		err := fn()
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		var rl *roblox.RateLimitError
+		switch {
+		case errors.As(err, &rl) && limited < 10:
+			limited++
+			if b == nil {
+				if err := sleep(ctx, rl.RetryAfter); err != nil {
+					return err
+				}
+				continue
+			}
+			b.Pause(rl.RetryAfter)
+			if it != nil {
+				r.mu.Lock()
+				it.WaitUntil, it.changed = b.PausedUntil(), time.Now()
+				cp := it.Item
+				r.mu.Unlock()
+				r.emit(Event{Kind: "item", Item: &cp})
+			}
+			r.log("warn", fmt.Sprintf("rate limited, waiting %s", rl.RetryAfter.Round(time.Second)))
+		case errors.Is(err, roblox.ErrCookieInvalid):
+			r.Pause("cookie expired")
+		case errors.Is(err, roblox.ErrAPIKeyInvalid):
+			r.Pause("API key was rejected, check it in Settings")
+		case transient(err) && retries < 3:
+			retries++
+			if err := sleep(ctx, time.Duration(retries)*time.Second); err != nil {
+				return err
+			}
+		default:
+			return err
+		}
+	}
+}
+
+func (r *Run) watch() {
+	t := time.NewTicker(max(r.watchdog/4, 20*time.Millisecond))
+	defer t.Stop()
+	for {
+		select {
+		case <-r.done:
+			return
+		case <-t.C:
+		}
+
+		r.mu.Lock()
+		if r.state == StatePaused {
+			r.mu.Unlock()
+			continue
+		}
+		stuck := map[*item]State{}
+		for _, it := range r.items {
+			switch it.State {
+			case StateInfo, StateLocate, StateDownload, StateUpload, StateProcessing:
+				if time.Since(it.changed) > r.watchdog && time.Now().After(it.WaitUntil) {
+					stuck[it] = it.State
+				}
+			}
+		}
+		r.mu.Unlock()
+
+		for it, state := range stuck {
+			r.fail(it, "stuck at "+string(state))
+		}
+	}
+}
+
+func (r *Run) run() {
+	go r.watch()
+	defer r.finish()
+
+	spec, ok := assetTypes[r.cfg.AssetType]
+	if !ok {
+		for _, it := range r.items {
+			r.fail(it, "unsupported asset type "+r.cfg.AssetType)
+		}
+		return
+	}
+
+	var todo []*item
+	for _, it := range r.items {
+		if newID, hit := r.st.MapGet(it.ID, r.target); hit {
+			r.complete(it, newID)
+			continue
+		}
+		todo = append(todo, it)
+	}
+
+	groups := map[string][]*item{}
+	var order []string
+	for start := 0; start < len(todo); start += 50 {
+		chunk := todo[start:min(start+50, len(todo))]
+		for _, it := range r.info(chunk, spec.TypeID, spec.Label) {
+			key := fmt.Sprintf("%s:%d", it.info.CreatorType, it.info.CreatorID)
+			if _, seen := groups[key]; !seen {
+				order = append(order, key)
+			}
+			groups[key] = append(groups[key], it)
+		}
+	}
+
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, creatorWorkers)
+	for _, key := range order {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func(items []*item) {
+			defer wg.Done()
+			defer func() { <-slots }()
+			r.creator(items)
+		}(groups[key])
+	}
+	wg.Wait()
+}
+
+func ids(items []*item) []int64 {
+	out := make([]int64, len(items))
+	for i, it := range items {
+		out[i] = it.ID
+	}
+	return out
+}
+
+func (r *Run) info(chunk []*item, typeID int32, label string) []*item {
+	for _, it := range chunk {
+		r.set(it, StateInfo)
+	}
+
+	var infos []roblox.AssetInfo
+	err := r.call(r.ctx, nil, infoBucket, func() (err error) {
+		infos, err = r.api.AssetsInfo(r.ctx, ids(chunk))
+		return err
+	})
+	if err != nil {
+		for _, it := range chunk {
+			r.fail(it, "could not read asset info: "+err.Error())
+		}
+		return nil
+	}
+
+	byID := make(map[int64]roblox.AssetInfo, len(infos))
+	for _, in := range infos {
+		byID[in.ID] = in
+	}
+
+	var keep []*item
+	for _, it := range chunk {
+		in, found := byID[it.ID]
+		switch {
+		case !found:
+			r.skip(it, "not found")
+		case in.TypeID != typeID:
+			r.skip(it, "not a "+label)
+		case fmt.Sprintf("%s:%d", in.CreatorType, in.CreatorID) == r.target || in.CreatorID == 1:
+			r.skip(it, "already usable")
+		default:
+			r.mu.Lock()
+			it.info, it.Name = in, in.Name
+			r.mu.Unlock()
+			keep = append(keep, it)
+		}
+	}
+	return keep
+}
+
+func (r *Run) placesFor(creatorType string, creatorID int64) []int64 {
+	seen := map[int64]bool{}
+	var out []int64
+	add := func(ids ...int64) {
+		for _, id := range ids {
+			if id > 0 && !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	add(r.cfg.PlaceID)
+	add(r.cfg.PlaceIDs...)
+
+	var found []int64
+	err := r.call(r.ctx, nil, nil, func() (err error) {
+		found, err = r.api.CreatorPlaces(r.ctx, creatorType, creatorID)
+		return err
+	})
+	if err != nil {
+		r.log("warn", fmt.Sprintf("could not list games for %s %d: %v", creatorType, creatorID, err))
+	}
+	add(found...)
+	return append(out, 0)
+}
+
+func (r *Run) creator(items []*item) {
+	first := items[0].info
+	places := r.placesFor(first.CreatorType, first.CreatorID)
+
+	var wg sync.WaitGroup
+	defer wg.Wait()
+
+	for start := 0; start < len(items); start += 50 {
+		pending := items[start:min(start+50, len(items))]
+		lastErr := map[int64]string{}
+
+		for pi := 0; pi < len(places) && len(pending) > 0; pi++ {
+			place := places[pi]
+			for _, it := range pending {
+				r.set(it, StateLocate)
+			}
+
+			var locs []roblox.Location
+			err := r.call(r.ctx, nil, locateBucket, func() (err error) {
+				locs, err = r.api.Locate(r.ctx, ids(pending), place)
+				return err
+			})
+			if errors.Is(err, context.Canceled) {
+				return
+			}
+			if err != nil {
+				for _, it := range pending {
+					lastErr[it.ID] = err.Error()
+				}
+				continue
+			}
+
+			byID := make(map[int64]roblox.Location, len(locs))
+			for _, l := range locs {
+				byID[l.AssetID] = l
+			}
+
+			var next []*item
+			for _, it := range pending {
+				l := byID[it.ID]
+				if l.URL == "" {
+					lastErr[it.ID] = l.Error
+					next = append(next, it)
+					continue
+				}
+				wg.Add(1)
+				go func(it *item, url string) {
+					defer wg.Done()
+					r.transfer(it, url)
+				}(it, l.URL)
+			}
+			if len(next) < len(pending) && place != 0 && pi > 0 {
+				copy(places[1:pi+1], places[:pi])
+				places[0] = place
+			}
+			pending = next
+		}
+
+		for _, it := range pending {
+			reason := noPlaceReason
+			if len(places) > 1 {
+				reason = fmt.Sprintf("%s (tried %d places)", lastErr[it.ID], len(places))
+			}
+			r.fail(it, reason)
+		}
+	}
+}
+
+func acquire(ctx context.Context, slots chan struct{}) error {
+	select {
+	case slots <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (r *Run) transfer(it *item, url string) {
+	ctx := it.ctx
+	spec := assetTypes[r.cfg.AssetType]
+
+	r.set(it, StateQueued)
+	if acquire(ctx, r.dlSlots) != nil {
+		return
+	}
+	r.set(it, StateDownload)
+	var data []byte
+	err := r.call(ctx, it, nil, func() (err error) {
+		data, err = r.api.Download(ctx, url)
+		return err
+	})
+	<-r.dlSlots
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		r.fail(it, "download failed: "+err.Error())
+		return
+	}
+
+	contentType := spec.ContentType
+	if contentType == "" {
+		contentType = sniffAudioType(data)
+	}
+
+	r.set(it, StateQueued)
+	if acquire(ctx, r.upSlots) != nil {
+		return
+	}
+	defer func() { <-r.upSlots }()
+	r.set(it, StateUpload)
+
+	req := roblox.CreateRequest{AssetType: spec.CloudType, Name: it.Name, ContentType: contentType, Data: data}
+	if r.cfg.CreatorType == "Group" {
+		req.GroupID = r.cfg.CreatorID
+	} else {
+		req.UserID = r.cfg.UserID
+	}
+
+	var op roblox.Operation
+	for {
+		err = r.call(ctx, it, r.keyB.create, func() (err error) {
+			op, err = r.api.CreateAsset(ctx, r.cfg.Key, req)
+			return err
+		})
+		if errors.Is(err, roblox.ErrModerated) && req.Name != censoredName {
+			req.Name = censoredName
+			continue
+		}
+		break
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		r.fail(it, uploadReason(err))
+		return
+	}
+
+	if !op.Done {
+		r.set(it, StateProcessing)
+	}
+	for wait := 1; !op.Done; wait = min(wait+1, 3) {
+		if sleep(ctx, time.Duration(wait)*time.Second) != nil {
+			return
+		}
+		path := op.Path
+		err = r.call(ctx, it, r.keyB.poll, func() (err error) {
+			op, err = r.api.GetOperation(ctx, r.cfg.Key, path)
+			return err
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			r.fail(it, uploadReason(err))
+			return
+		}
+	}
+
+	r.complete(it, op.AssetID)
+}
+
+func uploadReason(err error) string {
+	switch {
+	case errors.Is(err, roblox.ErrQuota):
+		return "audio upload quota reached for this month"
+	case errors.Is(err, roblox.ErrModerated):
+		return "name was moderated, even as [Censored]"
+	}
+	return "upload failed: " + err.Error()
+}
+
+func (r *Run) finish() {
+	r.mu.Lock()
+	if r.state != StateCancelled {
+		r.state = StateFinished
+	}
+	r.reason = ""
+	var rest []*item
+	for _, it := range r.items {
+		if !it.terminal() {
+			rest = append(rest, it)
+		}
+	}
+	r.mu.Unlock()
+
+	for _, it := range rest {
+		r.skip(it, "cancelled")
+	}
+
+	r.mu.Lock()
+	r.finished = true
+	rec := store.RunRecord{ID: r.ID, AssetType: r.cfg.AssetType, PlaceID: r.cfg.PlaceID, Started: r.started, Ended: time.Now(), Pairs: append([]store.Pair(nil), r.pairs...)}
+	for _, it := range r.items {
+		if it.State == StateFailed {
+			rec.Failed = append(rec.Failed, store.Failure{ID: it.ID, Name: it.Name, Reason: it.Reason})
+		}
+	}
+	r.emitRunLocked()
+	r.mu.Unlock()
+
+	if err := r.st.SaveRun(rec); err != nil {
+		r.log("warn", "could not save run history: "+err.Error())
+	}
+	r.cancel()
+	close(r.done)
+}
