@@ -17,7 +17,7 @@ func testClient(t *testing.T, h http.HandlerFunc) *Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	c := New(Hosts{Users: srv.URL, Develop: srv.URL, AssetDelivery: srv.URL, Games: srv.URL, APIs: srv.URL})
+	c := New(Hosts{Users: srv.URL, Develop: srv.URL, AssetDelivery: srv.URL, Games: srv.URL, APIs: srv.URL, Thumbnails: srv.URL})
 	c.cookie = testCookie
 	return c
 }
@@ -136,5 +136,18 @@ func TestSetCookieAuthenticates(t *testing.T) {
 	}
 	if u.ID != 5 || u.Name != "wokealot" || c.User().ID != 5 {
 		t.Fatalf("got %+v", u)
+	}
+}
+
+func TestAvatar(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/users/avatar-headshot" || r.URL.Query().Get("userIds") != "42" {
+			t.Errorf("bad request %s", r.URL)
+		}
+		io.WriteString(w, `{"data":[{"targetId":42,"state":"Completed","imageUrl":"https://tr.rbxcdn.com/x.png"}]}`)
+	})
+	got, err := c.Avatar(context.Background(), 42)
+	if err != nil || got != "https://tr.rbxcdn.com/x.png" {
+		t.Fatalf("got %q %v", got, err)
 	}
 }

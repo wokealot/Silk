@@ -188,3 +188,16 @@ func (s *Store) Runs() ([]RunRecord, error) {
 	sort.Slice(runs, func(i, j int) bool { return runs[i].Started.After(runs[j].Started) })
 	return runs, nil
 }
+
+func (s *Store) ClearRuns() error {
+	paths, err := filepath.Glob(filepath.Join(s.Dir, "history", "*.json"))
+	if err != nil {
+		return err
+	}
+	for _, p := range paths {
+		if err := os.Remove(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}

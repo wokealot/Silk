@@ -71,6 +71,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local Review = Thread:Value(nil)
 	local Picked = Thread:Value({})
 	local FailedIds = Thread:Value({})
+	local LastPairs = Thread:Value({})
 
 	local Connection = Link.new(Setting(Plugin, "Port", 38073))
 	Cleaner:Add(Connection)
@@ -344,6 +345,10 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		local Swapped = 0
 		Connection:Follow(RunIdOrReason, function(Update)
 			if #Update.Pairs > 0 then
+				local Kept = table.clone(LastPairs:Get())
+				table.move(Update.Pairs, 1, #Update.Pairs, #Kept + 1, Kept)
+				LastPairs:Set(Kept)
+
 				local Changed, Problems = Swapper.Swap(Found, Kind, Update.Pairs)
 				Swapped += Changed
 				for _, Problem in Problems do
@@ -492,6 +497,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			end
 
 			Review:Set(nil)
+			LastPairs:Set({})
 			LastFound, LastKind = Current.Found, Current.Kind
 			Begin(Current.Found, Ids, Current.Kind)
 		end,
@@ -569,6 +575,39 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end,
 	}
 	Thread:Configure(Body.Retry.Stroke) { Color = Color("Line") }
+
+	local function Undo()
+		local Pairs = LastPairs:Get()
+		if Busy:Get() or #Pairs == 0 then
+			return
+		end
+
+		local Found = {}
+		local Reversed = {}
+		for _, Pair in Pairs do
+			Found[Pair.NewId] = LastFound[Pair.OldId]
+			table.insert(Reversed, { OldId = Pair.NewId, NewId = Pair.OldId })
+		end
+
+		local Changed, Problems = Swapper.Swap(Found, LastKind, Reversed)
+		for _, Problem in Problems do
+			warn(`Silk couldn't undo {Problem}`)
+		end
+
+		LastPairs:Set({})
+		FailedIds:Set({})
+		Message:Set(`Put the old ids back on {Changed} instances.`)
+	end
+
+	Thread:Configure(Body.Undo) {
+		BackgroundColor3 = Color("Base"),
+		TextColor3 = Color("Text"),
+		Visible = Thread:Do(function(Grab)
+			return not Grab(Busy) and #Grab(LastPairs) > 0
+		end),
+		Activated = Undo,
+	}
+	Thread:Configure(Body.Undo.Stroke) { Color = Color("Line") }
 
 	local Actions = Body.Actions
 	Thread:Configure(Actions.All) {

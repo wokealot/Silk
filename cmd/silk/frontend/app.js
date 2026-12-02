@@ -87,12 +87,15 @@ function renderWho() {
   const who = $("who");
   who.replaceChildren();
   if (!a) return;
+  const text = el("div", { class: "who-text" });
   if (a.user && a.user.id) {
-    who.append(el("b", {}, a.user.displayName || a.user.name), `@${a.user.name}`);
+    who.append(a.avatar ? el("img", { src: a.avatar, alt: "" }) : el("img", { alt: "" }));
+    text.append(el("b", {}, a.user.displayName || a.user.name), `@${a.user.name}`);
   } else {
-    who.append("Not signed in");
+    text.append("Not signed in");
   }
-  if (a.quota) who.append(el("br"), `Audio ${a.quota.used} of ${a.quota.limit}`);
+  if (a.quota) text.append(el("br"), `Audio ${a.quota.used} of ${a.quota.limit}`);
+  who.append(text);
 }
 
 function setupSteps() {
@@ -212,6 +215,13 @@ function logRow(ev) {
   row.append(el("span", { class: "name", title: it.name }, it.name));
   if (level === "success") {
     row.append(el("span", { class: "detail" }, `${it.id}`, el("span", { class: "arrow" }, "→"), el("span", { class: "new" }, `${it.newId}`)));
+    row.classList.add("copyable");
+    row.title = "Click to copy the new id";
+    row.addEventListener("click", () => {
+      navigator.clipboard.writeText(`${it.newId}`).catch(() => {});
+      row.classList.add("copied");
+      setTimeout(() => row.classList.remove("copied"), 1200);
+    });
   } else {
     row.append(el("span", { class: "detail" }, `${it.id}  ${it.reason || ev.log}`));
   }
@@ -264,6 +274,7 @@ function connect() {
     if (!ev.run || !state.app) return;
     if (ev.run.id !== state.runId) return refresh();
     state.app.run = ev.run;
+    watchRunEnd(ev.run);
     schedule();
   });
   es.addEventListener("bye", () => {
@@ -288,10 +299,21 @@ async function refresh() {
 }
 
 async function loadHistory() {
-  const runs = await api("/api/runs").catch(() => []);
-  $("runs-empty").hidden = runs.length > 0;
+  state.runs = await api("/api/runs").catch(() => []);
+  renderHistory();
+}
+
+function renderHistory() {
+  const runs = state.runs || [];
+  const query = $("history-search").value.replace(/\D/g, "");
+  const shown = query
+    ? runs.filter((r) => (r.pairs || []).some((p) => `${p.oldId}`.includes(query) || `${p.newId}`.includes(query)))
+    : runs;
+  $("runs-empty").hidden = shown.length > 0;
+  $("runs-empty").textContent = query ? "No run has that id." : "No runs yet. They show up here after your first reupload.";
+  $("clear-history").hidden = runs.length === 0;
   $("runs").replaceChildren(
-    ...runs.map((r) => {
+    ...shown.map((r) => {
       const started = new Date(r.started);
       const failed = r.failed || [];
       const li = el(
@@ -310,12 +332,56 @@ async function loadHistory() {
           el("a", { class: "export", href: `/api/runs/${r.id}/export?t=${encodeURIComponent(token)}`, download: "" }, "Export JSON"),
         ),
       );
-      if (failed.length) {
+      if (query) {
+        const hits = (r.pairs || []).filter((p) => `${p.oldId}`.includes(query) || `${p.newId}`.includes(query)).slice(0, 20);
+        li.append(el("ul", { class: "run-match" }, ...hits.map((p) => el("li", {}, `${p.oldId}`, " → ", el("b", {}, `${p.newId}`)))));
+      } else if (failed.length) {
         li.append(el("ul", { class: "run-fails" }, ...failed.slice(0, 50).map((f) => el("li", {}, `${f.name} (${f.id}): ${f.reason}`))));
       }
       return li;
     }),
   );
+}
+
+$("history-search").addEventListener("input", renderHistory);
+
+let clearArmed = 0;
+$("clear-history").addEventListener("click", async () => {
+  const button = $("clear-history");
+  if (!clearArmed) {
+    button.textContent = "Click again to clear";
+    clearArmed = setTimeout(() => {
+      clearArmed = 0;
+      button.textContent = "Clear history";
+    }, 3000);
+    return;
+  }
+  clearTimeout(clearArmed);
+  clearArmed = 0;
+  button.textContent = "Clear history";
+  await api("/api/runs", { method: "DELETE" }).catch((err) => alertLine(err));
+  loadHistory();
+});
+
+function alertLine(err) {
+  $("runs-empty").hidden = false;
+  $("runs-empty").textContent = `Couldn't clear history: ${err.message}`;
+}
+
+function notifyDone(run) {
+  if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
+  const word = typeWords[run.assetType] || "assets";
+  const body = run.failed ? `${run.done} done, ${run.failed} failed.` : `${run.done} done.`;
+  new Notification(run.state === "Cancelled" ? `Cancelled reuploading ${word}` : `Finished reuploading ${word}`, { body, icon: "logo.svg" });
+}
+
+function watchRunEnd(run) {
+  if (!run) return;
+  const finished = run.state === "Finished" || run.state === "Cancelled";
+  if (!finished && "Notification" in window && Notification.permission === "default") Notification.requestPermission();
+  if (finished && state.lastRunState && state.lastRunState !== run.state && state.lastRunId === run.id) notifyDone(run);
+  state.lastRunState = run.state;
+  state.lastRunId = run.id;
 }
 
 function renderSetup() {

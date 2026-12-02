@@ -31,6 +31,8 @@ type App struct {
 	lastSeen   time.Time
 	everSeen   bool
 	iconBusy   bool
+	avatarFor  int64
+	avatarURL  string
 	openWindow func()
 }
 
@@ -53,6 +55,7 @@ type stateView struct {
 	PluginInstalled bool   `json:"pluginInstalled"`
 	PluginSeen      bool   `json:"pluginSeen"`
 	PluginsDir      string `json:"pluginsDir"`
+	Avatar          string `json:"avatar"`
 }
 
 func readJSON(r *http.Request, v any) error {
@@ -95,6 +98,13 @@ func (a *App) routes(mux *http.ServeMux) {
 	})
 	api.HandleFunc("POST /api/run/{action}", a.runAction)
 	api.HandleFunc("GET /api/runs", a.runs)
+	api.HandleFunc("DELETE /api/runs", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.st.ClearRuns(); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	api.HandleFunc("GET /api/runs/{id}/export", a.export)
 	api.HandleFunc("POST /api/quit", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -182,6 +192,7 @@ func (a *App) snapshot() stateView {
 	v.PluginsDir = pluginsDir()
 	v.PluginInstalled = pluginPresent(v.PluginsDir)
 	v.PluginSeen = a.srv.PluginSeen()
+	v.Avatar = a.avatar(v.User.ID)
 	return v
 }
 
@@ -448,4 +459,31 @@ func (a *App) pump(run *pipeline.Run) {
 			}
 		}
 	}
+}
+
+func (a *App) avatar(userID int64) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if userID == 0 {
+		return ""
+	}
+	if a.avatarFor == userID {
+		return a.avatarURL
+	}
+	a.avatarFor, a.avatarURL = userID, ""
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		url, err := a.client.Avatar(ctx, userID)
+		if err != nil || url == "" {
+			return
+		}
+		a.mu.Lock()
+		if a.avatarFor == userID {
+			a.avatarURL = url
+		}
+		a.mu.Unlock()
+		a.broadcastState()
+	}()
+	return ""
 }

@@ -2737,6 +2737,78 @@
 							}
 						}
 					]
+				},
+				{
+					"name": "Undo",
+					"className": "TextButton",
+					"properties": {
+						"Text": {
+							"String": "Undo last run"
+						},
+						"Size": {
+							"UDim2": [
+								[
+									1,
+									0
+								],
+								[
+									0,
+									30
+								]
+							]
+						},
+						"BackgroundTransparency": {
+							"Float32": 0
+						},
+						"BorderSizePixel": {
+							"Int32": 0
+						},
+						"FontFace": {
+							"Font": {
+								"family": "rbxasset://fonts/families/BuilderSans.json",
+								"weight": "SemiBold",
+								"style": "Normal"
+							}
+						},
+						"TextSize": {
+							"Float32": 13
+						},
+						"AutoButtonColor": {
+							"Bool": false
+						},
+						"LayoutOrder": {
+							"Int32": 10
+						},
+						"Visible": {
+							"Bool": false
+						}
+					},
+					"children": [
+						{
+							"name": "Corner",
+							"className": "UICorner",
+							"properties": {
+								"CornerRadius": {
+									"UDim": [
+										0,
+										8
+									]
+								}
+							}
+						},
+						{
+							"name": "Stroke",
+							"className": "UIStroke",
+							"properties": {
+								"ApplyStrokeMode": {
+									"Enum": 1
+								},
+								"Thickness": {
+									"Float32": 1
+								}
+							}
+						}
+					]
 				}
 			]
 		},

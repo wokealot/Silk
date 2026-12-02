@@ -75,3 +75,18 @@ func TestRunsNewestFirst(t *testing.T) {
 		t.Fatalf("got %+v", runs)
 	}
 }
+
+func TestClearRunsKeepsMap(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	s.SaveRun(RunRecord{ID: "a", Started: time.Now()})
+	s.MapPut(1, "User:1", 2)
+	if err := s.ClearRuns(); err != nil {
+		t.Fatal(err)
+	}
+	if runs, _ := s.Runs(); len(runs) != 0 {
+		t.Fatalf("runs left: %d", len(runs))
+	}
+	if _, ok := s.MapGet(1, "User:1"); !ok {
+		t.Fatal("clearing history wiped the id map")
+	}
+}

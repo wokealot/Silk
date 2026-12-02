@@ -16,7 +16,7 @@
       <span>Silk</span>
     </div>
     <a href="#run" data-view="run" class="nav">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg>Run
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7z"/></svg>Dashboard
     </a>
     <a href="#history" data-view="history" class="nav">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9"/></svg>History
@@ -193,8 +193,14 @@
     </section>
 
     <section id="view-history" class="view" hidden>
-      <h1>History</h1>
-      <p class="sub">Every run is saved here. Export one to get its old and new ids as JSON.</p>
+      <div class="history-head">
+        <div>
+          <h1>History</h1>
+          <p class="sub">Every run is saved here. Export one to get its old and new ids as JSON.</p>
+        </div>
+        <button class="ghost small danger" id="clear-history" type="button">Clear history</button>
+      </div>
+      <input id="history-search" type="search" inputmode="numeric" placeholder="Find an id, old or new" autocomplete="off">
       <ul class="runs" id="runs"></ul>
       <p class="quiet" id="runs-empty" hidden>No runs yet. They show up here after your first reupload.</p>
     </section>
