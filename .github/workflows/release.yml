@@ -43,7 +43,7 @@ jobs:
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" Silk.exe Silk.rbxmx --clobber
-            gh release edit "$GITHUB_REF_NAME" --title "Silk ${GITHUB_REF_NAME#v}" --notes-file notes.md
+            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" Silk.exe Silk.rbxmx --title "Silk ${GITHUB_REF_NAME#v}" --notes-file notes.md
+            gh release create "$GITHUB_REF_NAME" Silk.exe Silk.rbxmx --title "$GITHUB_REF_NAME" --notes-file notes.md
           fi

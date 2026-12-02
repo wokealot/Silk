@@ -24,7 +24,7 @@ import (
 	"github.com/wokealot/Silk/internal/store"
 )
 
-const version = "1.1.1"
+const version = "1.1.2"
 
 //go:embed frontend
 var frontend embed.FS
@@ -177,7 +177,7 @@ func main() {
 
 	go app.openWindow()
 	go app.watchViewers(8 * time.Second)
-	go app.watchUpdates(6 * time.Hour)
+	go app.watchUpdates(30 * time.Minute)
 
 	<-done
 	srv.Close()

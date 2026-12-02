@@ -1,3 +1,8 @@
+# 1.1.2
+
+- Fixed getting rate limited over and over. Silk now slows down after a limit instead of retrying at full speed.
+- Checks for updates more often, and whenever you open Silk or Settings.
+
 # 1.1.1
 
 - Reupload all now goes straight to uploading. Assets you already own, wrong types and broken ids are skipped for you.

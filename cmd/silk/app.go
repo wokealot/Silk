@@ -35,6 +35,7 @@ type App struct {
 	everSeen   bool
 	avatarFor  int64
 	latest     release
+	checkedAt  time.Time
 	restart    atomic.Bool
 	updating   atomic.Bool
 	avatarURL  string
@@ -111,6 +112,10 @@ func (a *App) routes(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	api.HandleFunc("POST /api/update", a.update)
+	api.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+		go a.checkUpdate()
+	})
 	api.HandleFunc("POST /api/forget", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.st.ForgetIDs(); err != nil {
 			fail(w, http.StatusInternalServerError, err.Error())
@@ -481,20 +486,35 @@ func (a *App) avatar(userID int64) string {
 	return ""
 }
 
+func (a *App) checkUpdate() {
+	a.mu.Lock()
+	if time.Since(a.checkedAt) < time.Minute {
+		a.mu.Unlock()
+		return
+	}
+	a.checkedAt = time.Now()
+	a.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	r, err := latestRelease(ctx, releasesAPI)
+	if err != nil {
+		log.Println("update check:", err)
+		return
+	}
+
+	a.mu.Lock()
+	changed := r.Tag != a.latest.Tag
+	a.latest = r
+	a.mu.Unlock()
+	if changed {
+		a.broadcastState()
+	}
+}
+
 func (a *App) watchUpdates(every time.Duration) {
 	for {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		r, err := latestRelease(ctx, releasesAPI)
-		cancel()
-		if err == nil {
-			a.mu.Lock()
-			changed := r.Tag != a.latest.Tag
-			a.latest = r
-			a.mu.Unlock()
-			if changed {
-				a.broadcastState()
-			}
-		}
+		a.checkUpdate()
 		time.Sleep(every)
 	}
 }

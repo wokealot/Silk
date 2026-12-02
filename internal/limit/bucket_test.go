@@ -62,3 +62,34 @@ func TestWaitAfterPause(t *testing.T) {
 		t.Fatalf("waited only %s", d)
 	}
 }
+
+func TestQueuedWaitersHonorALaterPause(t *testing.T) {
+	b := NewBucket(600)
+	b.Wait(context.Background())
+	done := make(chan time.Time, 1)
+	go func() {
+		b.Wait(context.Background())
+		done <- time.Now()
+	}()
+	time.Sleep(20 * time.Millisecond)
+	start := time.Now()
+	b.Pause(300 * time.Millisecond)
+	if got := (<-done).Sub(start); got < 250*time.Millisecond {
+		t.Fatalf("a queued waiter ran %s into a 300ms pause", got)
+	}
+}
+
+func TestPauseSlowsTheRateAndSuccessRecoversIt(t *testing.T) {
+	b := NewBucket(600)
+	base := b.Gap()
+	b.Pause(time.Millisecond)
+	if b.Gap() != 2*base {
+		t.Fatalf("gap after a rate limit = %s, want %s", b.Gap(), 2*base)
+	}
+	for range 200 {
+		b.Success()
+	}
+	if b.Gap() != base {
+		t.Fatalf("gap after many successes = %s, want back to %s", b.Gap(), base)
+	}
+}

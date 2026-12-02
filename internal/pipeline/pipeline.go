@@ -8,6 +8,7 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -462,6 +463,9 @@ func (r *Run) call(ctx context.Context, it *item, b *limit.Bucket, fn func() err
 
 		err := fn()
 		if err == nil {
+			if b != nil {
+				b.Success()
+			}
 			return nil
 		}
 		if ctx.Err() != nil {
@@ -486,7 +490,13 @@ func (r *Run) call(ctx context.Context, it *item, b *limit.Bucket, fn func() err
 				r.mu.Unlock()
 				r.emit(Event{Kind: "item", Item: &cp})
 			}
-			r.log("warn", fmt.Sprintf("rate limited, waiting %s", rl.RetryAfter.Round(time.Second)))
+			step := "Roblox"
+			if it != nil {
+				r.mu.Lock()
+				step = strings.ToLower(string(it.State))
+				r.mu.Unlock()
+			}
+			r.log("warn", fmt.Sprintf("Roblox rate limited the %s step, waiting %s and slowing down", step, rl.RetryAfter.Round(time.Second)))
 		case errors.Is(err, roblox.ErrCookieInvalid):
 			r.Pause("cookie expired")
 		case errors.Is(err, roblox.ErrAPIKeyInvalid):

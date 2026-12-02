@@ -551,7 +551,11 @@ $("btn-pause").addEventListener("click", () => {
 $("btn-cancel").addEventListener("click", () => post("/api/run/cancel"));
 $("port").addEventListener("input", (e) => (e.target.value = e.target.value.replace(/\D/g, "")));
 
-window.addEventListener("hashchange", setView);
+window.addEventListener("hashchange", () => {
+  setView();
+  if (location.hash === "#settings") post("/api/update/check").catch(() => {});
+});
+window.addEventListener("focus", () => post("/api/update/check").catch(() => {}));
 setInterval(schedule, 1000);
 setInterval(refresh, 5000);
 
