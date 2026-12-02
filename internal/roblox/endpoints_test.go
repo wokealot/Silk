@@ -3,6 +3,7 @@ package roblox
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"testing"
 )
@@ -97,5 +98,27 @@ func TestAssetsInfoParses(t *testing.T) {
 	}
 	if len(info) != 1 || info[0] != (AssetInfo{ID: 5, Name: "Slash", TypeID: 24, CreatorType: "User", CreatorID: 9}) {
 		t.Fatalf("got %+v", info)
+	}
+}
+
+func TestAssetsInfoFallsBackWhenBatchEndpointIsGone(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/assets":
+			w.WriteHeader(http.StatusGone)
+		case r.URL.Path == "/v2/assets/111222333/details":
+			io.WriteString(w, `{"AssetId":111222333,"Name":"Run","AssetTypeId":24,"Creator":{"Id":5,"CreatorType":"Group","CreatorTargetId":777}}`)
+		case r.URL.Path == "/v2/assets/444555666/details":
+			w.WriteHeader(http.StatusBadRequest)
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+	})
+	infos, err := c.AssetsInfo(context.Background(), []int64{111222333, 444555666})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(infos) != 1 || infos[0].ID != 111222333 || infos[0].TypeID != 24 || infos[0].CreatorType != "Group" || infos[0].CreatorID != 777 || infos[0].Name != "Run" {
+		t.Fatalf("got %+v", infos)
 	}
 }

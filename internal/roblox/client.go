@@ -23,7 +23,7 @@ var (
 )
 
 type Hosts struct {
-	Users, Develop, AssetDelivery, Games, APIs, Thumbnails string
+	Users, Develop, AssetDelivery, Games, APIs, Thumbnails, Economy string
 }
 
 func DefaultHosts() Hosts {
@@ -34,6 +34,7 @@ func DefaultHosts() Hosts {
 		Games:         "https://games.roblox.com",
 		APIs:          "https://apis.roblox.com",
 		Thumbnails:    "https://thumbnails.roblox.com",
+		Economy:       "https://economy.roblox.com",
 	}
 }
 

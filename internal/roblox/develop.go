@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -32,6 +33,10 @@ func (c *Client) AssetsInfo(ctx context.Context, ids []int64) ([]AssetInfo, erro
 	}
 
 	b, err := c.Do(ctx, Request{Method: "GET", URL: c.Hosts.Develop + "/v1/assets?assetIds=" + joinIDs(ids), Cookie: true})
+	var status *StatusError
+	if errors.As(err, &status) && (status.Code == 404 || status.Code == 410 || status.Code == 501) {
+		return c.assetDetails(ctx, ids)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -54,6 +59,35 @@ func (c *Client) AssetsInfo(ctx context.Context, ids []int64) ([]AssetInfo, erro
 	out := make([]AssetInfo, len(resp.Data))
 	for i, d := range resp.Data {
 		out[i] = AssetInfo{ID: d.ID, Name: d.Name, TypeID: d.TypeID, CreatorType: d.Creator.Type, CreatorID: d.Creator.TargetID}
+	}
+	return out, nil
+}
+
+func (c *Client) assetDetails(ctx context.Context, ids []int64) ([]AssetInfo, error) {
+	var out []AssetInfo
+	for _, id := range ids {
+		b, err := c.Do(ctx, Request{Method: "GET", URL: fmt.Sprintf("%s/v2/assets/%d/details", c.Hosts.Economy, id), Cookie: true})
+		var status *StatusError
+		if errors.As(err, &status) && (status.Code == 400 || status.Code == 404) {
+			continue
+		}
+		if err != nil {
+			return out, err
+		}
+
+		var d struct {
+			AssetID     int64  `json:"AssetId"`
+			Name        string `json:"Name"`
+			AssetTypeID int32  `json:"AssetTypeId"`
+			Creator     struct {
+				CreatorType     string `json:"CreatorType"`
+				CreatorTargetID int64  `json:"CreatorTargetId"`
+			} `json:"Creator"`
+		}
+		if err := json.Unmarshal(b, &d); err != nil {
+			return out, err
+		}
+		out = append(out, AssetInfo{ID: d.AssetID, Name: d.Name, TypeID: d.AssetTypeID, CreatorType: d.Creator.CreatorType, CreatorID: d.Creator.CreatorTargetID})
 	}
 	return out, nil
 }
