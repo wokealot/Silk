@@ -24,7 +24,7 @@ import (
 	"github.com/wokealot/Silk/internal/store"
 )
 
-const version = "1.1.2"
+const version = "1.1.3"
 
 //go:embed frontend
 var frontend embed.FS
@@ -153,7 +153,11 @@ func main() {
 	srv := server.New(st, client, version, client.User)
 	var once sync.Once
 	done := make(chan struct{})
-	app := &App{st: st, client: client, srv: srv, hub: newHub(), token: newToken(), dir: dir}
+	token, open := newToken(), true
+	if h, ok := readHandoff(dir); ok {
+		token, open = h.Token, !h.Viewers
+	}
+	app := &App{st: st, client: client, srv: srv, hub: newHub(), token: token, dir: dir}
 	app.quit = func() { once.Do(func() { close(done) }) }
 	srv.OnRun = app.pump
 	srv.Build = build
@@ -175,7 +179,9 @@ func main() {
 		}
 	}()
 
-	go app.openWindow()
+	if open {
+		go app.openWindow()
+	}
 	go app.watchViewers(8 * time.Second)
 	go app.watchUpdates(30 * time.Minute)
 

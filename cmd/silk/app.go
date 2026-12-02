@@ -112,6 +112,20 @@ func (a *App) routes(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	api.HandleFunc("POST /api/update", a.update)
+	api.HandleFunc("POST /api/open-release", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			URL string `json:"url"`
+		}
+		if err := readJSON(r, &b); err != nil || !releaseURL(b.URL) {
+			fail(w, http.StatusBadRequest, "not a Silk release link")
+			return
+		}
+		if err := openFolder(b.URL); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	api.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		go a.checkUpdate()
@@ -150,6 +164,10 @@ func (a *App) routes(mux *http.ServeMux) {
 				return
 			}
 		}
+		a.mu.Lock()
+		viewers := a.viewers > 0
+		a.mu.Unlock()
+		writeHandoff(a.dir, a.token, viewers)
 		w.WriteHeader(http.StatusNoContent)
 		a.hub.publish("bye", struct{}{})
 		go func() {
@@ -554,6 +572,10 @@ func (a *App) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	a.mu.Lock()
+	viewers := a.viewers > 0
+	a.mu.Unlock()
+	writeHandoff(a.dir, a.token, viewers)
 	w.WriteHeader(http.StatusNoContent)
 	a.restart.Store(true)
 	a.hub.publish("bye", struct{}{})

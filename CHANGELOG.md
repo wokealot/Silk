@@ -1,3 +1,8 @@
+# 1.1.3
+
+- Updating no longer leaves the old window open. The same window reloads into the new version.
+- What's new opens the release page in your browser.
+
 # 1.1.2
 
 - Fixed getting rate limited over and over. Silk now slows down after a limit instead of retrying at full speed.

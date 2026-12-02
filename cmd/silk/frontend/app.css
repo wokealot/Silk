@@ -357,3 +357,6 @@ code { font: 12.5px var(--mono); background: var(--raised); padding: 1px 5px; bo
 .update-pill { display: block; margin: 0 10px 10px; padding: 6px 10px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 600; text-decoration: none; text-align: center; }
 .button-link { display: inline-block; margin-top: 10px; padding: 8px 14px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-weight: 600; text-decoration: none; font-size: 13px; }
 .data-actions { gap: 10px; margin-top: 12px; }
+
+body.restarting::after { content: attr(data-restart); position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, 0.72); color: var(--text); font-size: 15px; font-weight: 600; z-index: 100; }
+body.restarting:not([data-restart])::after { content: "Updating Silk…"; }

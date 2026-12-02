@@ -279,15 +279,32 @@ function connect() {
   });
   es.addEventListener("bye", () => {
     es.close();
-    window.close();
+    state.leaving = true;
+    document.body.classList.add("restarting");
+    waitForSilk(0);
   });
   es.addEventListener("log", (e) => {
     addLog(JSON.parse(e.data));
   });
   es.onerror = () => {
+    if (state.leaving) return;
     es.close();
     setTimeout(connect, 1500);
   };
+}
+
+function waitForSilk(tries) {
+  if (tries > 60) {
+    document.body.dataset.restart = "Silk closed. You can close this window.";
+    return;
+  }
+  setTimeout(async () => {
+    try {
+      const res = await fetch("/api/state", { headers: { "X-Silk-Token": token } });
+      if (res.ok) return location.reload();
+    } catch {}
+    waitForSilk(tries + 1);
+  }, 1000);
 }
 
 async function refresh() {
@@ -417,7 +434,7 @@ function renderSettings() {
   const u = a.update;
   $("update-pill").hidden = !u;
   $("update-actions").hidden = !u;
-  if (u) $("update-link").href = u.url;
+  if (u) $("update-link").dataset.url = u.url;
   $("update-text").textContent = u
     ? `Silk ${u.tag.replace(/^v/, "")} is out. You're on ${a.version}.`
     : a.latest ? `You're on Silk ${a.version}, the latest version.` : `You're on Silk ${a.version}. Silk checks GitHub for new versions while it's open.`;
@@ -429,6 +446,11 @@ function renderSettings() {
     $("quota-fill").style.width = `${Math.min(100, (q.used / q.limit) * 100)}%`;
   }
 }
+
+$("update-link").addEventListener("click", (e) => {
+  e.preventDefault();
+  post("/api/open-release", { url: e.currentTarget.dataset.url }).catch(() => {});
+});
 
 $("update-now").addEventListener("click", async () => {
   const button = $("update-now");
