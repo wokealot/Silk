@@ -172,7 +172,7 @@ function renderTiles(a) {
         chip(kind),
         el("span", { class: "label" }, title(typeWords[kind])),
         num,
-        values.length > 1 ? spark(values) : "",
+        values.some(Boolean) ? spark(values) : el("span", { class: "spark-none" }, "Nothing in the last 30 days"),
       );
     }),
   );
@@ -203,7 +203,7 @@ function renderChart(a) {
     const y = top + plotH - (v / max) * plotH;
     grid.append(svg("line", { x1: left, x2: w, y1: y, y2: y }));
     const label = svg("text", { x: left - 8, y: y + 4, "text-anchor": "end" });
-    label.textContent = v.toLocaleString();
+    label.textContent = totals.some(Boolean) ? v.toLocaleString() : "";
     axis.append(label);
   }
   root.append(grid, axis);
@@ -314,8 +314,8 @@ function renderRecent(a) {
         "li",
         { style: `--series: var(${kindVar[r.assetType] || "--muted"}); animation-delay:${400 + i * 60}ms` },
         chip(r.assetType),
-        el("span", {}, el("b", {}, `${r.done.toLocaleString()} ${plural(r.assetType, r.done)}`)),
-        r.failed ? el("span", { class: "bad-pill" }, `${r.failed} failed`) : el("span"),
+        el("span", {}, el("b", {}, r.done || !r.failed ? `${r.done.toLocaleString()} ${plural(r.assetType, r.done)}` : `${r.failed.toLocaleString()} ${plural(r.assetType, r.failed)} failed`)),
+        r.failed && r.done ? el("span", { class: "bad-pill" }, `${r.failed} failed`) : el("span"),
         el("span", { class: "when" }, ago(r.ended)),
       ),
     ),
@@ -801,7 +801,8 @@ function renderSettings() {
   $("data-dir").textContent = `Settings and history live in ${a.dataDir}. Your cookie and keys are encrypted there.`;
 
   const u = a.update;
-  $("update-pill").hidden = !u;
+  $("brand-ver").textContent = a.version ? `v${a.version}` : "";
+  renderUpdate(u);
   $("update-actions").hidden = !u;
   if (u) $("update-link").dataset.url = u.url;
   $("update-text").textContent = u
@@ -821,18 +822,65 @@ $("update-link").addEventListener("click", (e) => {
   post("/api/open-release", { url: e.currentTarget.dataset.url }).catch(() => {});
 });
 
-$("update-now").addEventListener("click", async () => {
-  const button = $("update-now");
-  button.disabled = true;
-  button.textContent = "Updating…";
-  $("msg-update").textContent = "Downloading the new version. Silk restarts by itself when it's done.";
+function dismissedTag() {
+  try {
+    return localStorage.getItem("silk-dismissed-update") || "";
+  } catch {
+    return "";
+  }
+}
+
+function renderUpdate(u) {
+  const pill = $("update-pill");
+  pill.hidden = !u;
+  if (!u || state.updating) {
+    if (!u) $("update-toast").hidden = true;
+    return;
+  }
+  $("update-pill-text").textContent = `Update to ${u.tag}`;
+  pill.title = `You're on v${state.app.version}`;
+  $("toast-title").textContent = `Silk ${u.tag} is out`;
+  if ($("update-toast").hidden && dismissedTag() !== u.tag) $("update-toast").hidden = false;
+}
+
+function setUpdating(on, note) {
+  state.updating = on;
+  const pill = $("update-pill");
+  pill.classList.toggle("busy", on);
+  pill.disabled = on;
+  $("update-pill-text").textContent = on ? "Updating…" : `Update to ${(state.app.update || {}).tag || ""}`;
+  for (const id of ["toast-update", "update-now"]) {
+    $(id).disabled = on;
+    $(id).textContent = on ? "Updating…" : "Update now";
+  }
+  $("toast-sub").textContent = note;
+  $("msg-update").textContent = note;
+}
+
+async function startUpdate() {
+  if (state.updating) return;
+  setUpdating(true, "Downloading the new version. Silk reopens by itself when it's done.");
   try {
     await post("/api/update");
   } catch (err) {
-    button.disabled = false;
-    button.textContent = "Update now";
-    $("msg-update").textContent = err.message;
+    setUpdating(false, `Couldn't update: ${err.message}.`);
+    $("update-toast").hidden = false;
   }
+}
+
+$("update-now").addEventListener("click", startUpdate);
+$("update-pill").addEventListener("click", startUpdate);
+$("toast-update").addEventListener("click", startUpdate);
+$("toast-notes").addEventListener("click", () => {
+  const u = state.app && state.app.update;
+  if (u) post("/api/open-release", { url: u.url }).catch(() => {});
+});
+$("toast-close").addEventListener("click", () => {
+  $("update-toast").hidden = true;
+  const u = state.app && state.app.update;
+  try {
+    if (u) localStorage.setItem("silk-dismissed-update", u.tag);
+  } catch {}
 });
 
 $("log-search").addEventListener("input", (e) => {
