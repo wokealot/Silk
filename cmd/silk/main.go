@@ -198,6 +198,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	httpSrv.Shutdown(ctx)
+	waitForNotifications(9 * time.Second)
 
 	if app.restart.Load() {
 		if exe, err := os.Executable(); err == nil {

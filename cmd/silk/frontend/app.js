@@ -362,9 +362,25 @@ function renderIdle() {
 
   const r = a.resume;
   $("resume").hidden = !r;
-  if (r) {
+  if (r && r.waiting) {
+    const q = a.quota;
+    const left = q && q.limit ? q.limit - q.used : null;
+    const reset = q && realTime(q.resetAt) ? new Date(q.resetAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+    const blocked = left !== null && left <= 0;
+    $("resume").classList.add("waiting");
+    $("resume-title").textContent = `${r.remaining} ${plural("Sound", r.remaining)} waiting for your quota`;
+    $("resume-text").textContent = blocked
+      ? `They didn't fit in this month's sound uploads. Come back after your quota resets${reset ? ` on ${reset}` : ""} and upload them from here.`
+      : `Your quota has room again. Upload them now, then Reupload all in Studio swaps them in instantly.`;
+    $("btn-resume").textContent = blocked ? (reset ? `Resets ${reset}` : "Waiting for reset") : `Upload the remaining ${r.remaining}`;
+    $("btn-resume").disabled = blocked;
+  } else if (r) {
     const started = new Date(r.started).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    $("resume").classList.remove("waiting");
+    $("resume-title").textContent = "Your last run stopped early";
     $("resume-text").textContent = `${r.remaining} ${plural(r.assetType, r.remaining)} were left from a run started ${started}. Resume uploads the rest, then Reupload all in Studio swaps them in instantly.`;
+    $("btn-resume").textContent = "Resume";
+    $("btn-resume").disabled = false;
   }
 
   const key = JSON.stringify([a.month, a.daily, a.quota, a.recent, a.totals]);
@@ -499,6 +515,9 @@ function renderRun() {
 
   $("btn-pause").hidden = finished;
   $("btn-cancel").hidden = finished;
+  const retryable = finished ? [...state.items.values()].filter((i) => i.state === "Failed" && i.retry).length : 0;
+  $("btn-retry").hidden = !retryable;
+  if (retryable && !$("btn-retry").disabled) $("btn-retry").textContent = `Retry ${retryable} failed`;
   $("btn-pause").textContent = run.state === "Paused" ? "Resume" : "Pause";
 
   const items = [...state.items.values()];
@@ -624,7 +643,6 @@ function connect() {
     if (!ev.run || !state.app) return;
     if (ev.run.id !== state.runId) return refresh();
     state.app.run = ev.run;
-    watchRunEnd(ev.run);
     schedule();
   });
   es.addEventListener("bye", () => {
@@ -752,22 +770,6 @@ $("clear-history").addEventListener("click", async () => {
 function alertLine(err) {
   $("runs-empty").hidden = false;
   $("runs-empty").textContent = `Couldn't clear history: ${err.message}`;
-}
-
-function notifyDone(run) {
-  if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
-  const word = typeWords[run.assetType] || "assets";
-  const body = run.failed ? `${run.done} done, ${run.failed} failed.` : `${run.done} done.`;
-  new Notification(run.state === "Cancelled" ? `Cancelled reuploading ${word}` : `Finished reuploading ${word}`, { body, icon: "logo.svg" });
-}
-
-function watchRunEnd(run) {
-  if (!run) return;
-  const finished = run.state === "Finished" || run.state === "Cancelled";
-  if (!finished && "Notification" in window && Notification.permission === "default") Notification.requestPermission();
-  if (finished && state.lastRunState && state.lastRunState !== run.state && state.lastRunId === run.id) notifyDone(run);
-  state.lastRunState = run.state;
-  state.lastRunId = run.id;
 }
 
 function renderSetup() {
@@ -1031,6 +1033,17 @@ $("btn-pause").addEventListener("click", () => {
   post(paused ? "/api/run/resume" : "/api/run/pause");
 });
 $("btn-cancel").addEventListener("click", () => post("/api/run/cancel"));
+$("btn-retry").addEventListener("click", async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  button.textContent = "Retrying…";
+  try {
+    await post("/api/run/retry");
+  } catch (err) {
+    button.textContent = err.message;
+  }
+  button.disabled = false;
+});
 $("port").addEventListener("input", (e) => (e.target.value = e.target.value.replace(/\D/g, "")));
 
 window.addEventListener("hashchange", () => {

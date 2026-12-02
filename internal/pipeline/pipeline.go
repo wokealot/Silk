@@ -135,6 +135,7 @@ type Config struct {
 	UserID      int64
 	Key         string
 	Limits      Limits
+	Deferred    []int64
 }
 
 type Item struct {
@@ -170,6 +171,7 @@ type Event struct {
 
 type item struct {
 	Item
+	quota   bool
 	info    roblox.AssetInfo
 	changed time.Time
 	ctx     context.Context
@@ -324,6 +326,10 @@ func (r *Run) Results(after int) ([]store.Pair, int, bool) {
 	return append([]store.Pair(nil), r.pairs[after:]...), len(r.pairs), r.finished
 }
 
+func (r *Run) Config() Config {
+	return r.cfg
+}
+
 func (r *Run) FailedIDs() []int64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -398,6 +404,11 @@ func (r *Run) failWith(it *item, reason string, retry bool) {
 }
 
 func (r *Run) failErr(it *item, err error) {
+	if errors.Is(err, roblox.ErrQuota) {
+		r.mu.Lock()
+		it.quota = true
+		r.mu.Unlock()
+	}
 	reason, retry := explain(err)
 	r.failWith(it, reason, retry)
 }
@@ -1002,7 +1013,11 @@ func (r *Run) finish() {
 	r.finished = true
 	r.ended = time.Now()
 	rec := store.RunRecord{ID: r.ID, AssetType: r.cfg.AssetType, PlaceID: r.cfg.PlaceID, Started: r.started, Ended: time.Now(), Pairs: append([]store.Pair(nil), r.pairs...)}
+	waiting := append([]int64(nil), r.cfg.Deferred...)
 	for _, it := range r.items {
+		if it.quota {
+			waiting = append(waiting, it.ID)
+		}
 		if it.State == StateFailed {
 			rec.Failed = append(rec.Failed, store.Failure{ID: it.ID, Name: it.Name, Reason: it.Reason, Retry: it.Retry})
 		}
@@ -1013,7 +1028,14 @@ func (r *Run) finish() {
 	if err := r.st.SaveRun(rec); err != nil {
 		r.log("warn", "could not save run history: "+err.Error())
 	}
-	r.st.ClearActive()
+	if len(waiting) > 0 && r.cfg.AssetType == "Sound" {
+		a := store.ActiveRun{ID: r.ID, AssetType: r.cfg.AssetType, CreatorType: r.cfg.CreatorType, CreatorID: r.cfg.CreatorID, UserID: r.cfg.UserID, PlaceID: r.cfg.PlaceID, PlaceIDs: r.cfg.PlaceIDs, Remaining: waiting, Started: r.started, Waiting: true}
+		if err := r.st.SaveActive(a); err != nil {
+			r.log("warn", "could not save the sounds left for later: "+err.Error())
+		}
+	} else {
+		r.st.ClearActive()
+	}
 	r.cancel()
 	close(r.done)
 }

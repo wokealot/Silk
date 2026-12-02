@@ -17,6 +17,7 @@ type ActiveRun struct {
 	PlaceIDs    []int64   `json:"placeIds"`
 	Remaining   []int64   `json:"remaining"`
 	Started     time.Time `json:"started"`
+	Waiting     bool      `json:"waiting,omitempty"`
 }
 
 func (s *Store) activePath() string { return filepath.Join(s.Dir, "active.json") }

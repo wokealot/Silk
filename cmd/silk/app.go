@@ -77,6 +77,7 @@ type resumeView struct {
 	AssetType string    `json:"assetType"`
 	Remaining int       `json:"remaining"`
 	Started   time.Time `json:"started"`
+	Waiting   bool      `json:"waiting"`
 }
 
 func readJSON(r *http.Request, v any) error {
@@ -292,7 +293,7 @@ func (a *App) snapshot() stateView {
 		v.Totals.Remembered += len(ids)
 	}
 	if act, ok := a.st.LoadActive(); ok && act.UserID == v.User.ID && !a.running() {
-		v.Resume = &resumeView{AssetType: act.AssetType, Remaining: len(act.Remaining), Started: act.Started}
+		v.Resume = &resumeView{AssetType: act.AssetType, Remaining: len(act.Remaining), Started: act.Started, Waiting: act.Waiting}
 	}
 	a.mu.Lock()
 	v.Latest = a.latest.Tag
@@ -487,6 +488,11 @@ func (a *App) runAction(w http.ResponseWriter, r *http.Request) {
 		run.Resume()
 	case "cancel":
 		run.Cancel()
+	case "retry":
+		if _, err := a.srv.Retry(); err != nil {
+			fail(w, http.StatusConflict, err.Error())
+			return
+		}
 	case "skip":
 		var b struct {
 			ID int64 `json:"id"`
@@ -542,6 +548,9 @@ func (a *App) pump(run *pipeline.Run) {
 			a.hub.publish(e.Kind, e)
 		case <-run.Done():
 			setTaskbar(barState{Mode: barNone})
+			if !silkFocused() {
+				notify(doneMessage(run.Snapshot()))
+			}
 			for {
 				select {
 				case e := <-run.Events:

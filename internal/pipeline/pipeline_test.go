@@ -610,3 +610,40 @@ func TestRunKeepsActiveFileUntilItFinishes(t *testing.T) {
 		t.Fatal("active file left behind after the run finished")
 	}
 }
+
+func TestQuotaFailuresWaitForReset(t *testing.T) {
+	f := newFake()
+	f.info[1000000001] = roblox.AssetInfo{ID: 1000000001, Name: "s", TypeID: 3, CreatorType: "User", CreatorID: 77}
+	f.create = func(roblox.CreateRequest) (roblox.Operation, error) { return roblox.Operation{}, roblox.ErrQuota }
+	st := openStore(t)
+	c := cfg(1000000001)
+	c.AssetType = "Sound"
+	c.Deferred = []int64{2000000002, 2000000003}
+	wait(t, Start(context.Background(), f, st, c))
+
+	a, ok := st.LoadActive()
+	if !ok || !a.Waiting || len(a.Remaining) != 3 || a.AssetType != "Sound" {
+		t.Fatalf("active %+v ok=%v", a, ok)
+	}
+}
+
+func TestFinishedRunWithoutQuotaFailuresClearsActive(t *testing.T) {
+	f := newFake()
+	f.anim(1000000001)
+	st := openStore(t)
+	wait(t, Start(context.Background(), f, st, cfg(1000000001)))
+	if _, ok := st.LoadActive(); ok {
+		t.Fatal("active run should be cleared")
+	}
+}
+
+func TestOnlyDeferredSoundsAreSavedForLater(t *testing.T) {
+	st := openStore(t)
+	c := cfg()
+	c.AssetType = "Sound"
+	c.Deferred = []int64{2000000002, 2000000003}
+	wait(t, Start(context.Background(), newFake(), st, c))
+	if a, ok := st.LoadActive(); !ok || !a.Waiting || len(a.Remaining) != 2 {
+		t.Fatalf("active %+v ok=%v", a, ok)
+	}
+}

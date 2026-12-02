@@ -42,6 +42,7 @@ type startBody struct {
 	IsGroup       bool    `json:"isGroup"`
 	PlaceIDs      []int64 `json:"placeIds"`
 	PluginVersion string  `json:"pluginVersion"`
+	DeferIDs      []int64 `json:"deferIds"`
 }
 
 func New(st *store.Store, api pipeline.API, version string, user func() roblox.User) *Server {
@@ -170,6 +171,9 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		Key:         set.UserKey,
 		Limits:      s.Limits,
 	}
+	if b.AssetType == "Sound" {
+		cfg.Deferred = b.DeferIDs
+	}
 	if b.IsGroup {
 		cfg.CreatorType, cfg.CreatorID = "Group", b.CreatorID
 	}
@@ -181,6 +185,38 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		go s.OnRun(run)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"id": run.ID})
+}
+
+func (s *Server) Retry() (*pipeline.Run, error) {
+	set, err := s.st.LoadSettings()
+	if err != nil || set.UserKey == "" {
+		return nil, errors.New("add your API key in Silk settings")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur == nil {
+		return nil, errors.New("there's no run to retry")
+	}
+	select {
+	case <-s.cur.Done():
+	default:
+		return nil, errors.New("Silk is already reuploading")
+	}
+	ids := s.cur.FailedIDs()
+	if len(ids) == 0 {
+		return nil, errors.New("nothing in the last run can be retried")
+	}
+
+	cfg := s.cur.Config()
+	cfg.IDs, cfg.Deferred, cfg.Key, cfg.Limits = ids, nil, set.UserKey, s.Limits
+	run := pipeline.Start(context.Background(), s.api, s.st, cfg)
+	s.cur = run
+	s.runs[run.ID] = run
+	if s.OnRun != nil {
+		go s.OnRun(run)
+	}
+	return run, nil
 }
 
 func (s *Server) Resume(a store.ActiveRun) (*pipeline.Run, error) {

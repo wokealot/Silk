@@ -333,3 +333,30 @@ func TestTargetsRoute(t *testing.T) {
 		t.Fatalf("code %d %+v", resp.StatusCode, out)
 	}
 }
+
+func TestRetryStartsRunWithFailedIDs(t *testing.T) {
+	s, srv := setup(t, &failing{}, store.Settings{Cookie: "c", UserKey: "uk"})
+	post(t, srv, runBody(11000000007))
+	<-s.Current().Done()
+
+	run, err := s.Retry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Current() != run || len(run.Items()) != 1 || run.Items()[0].ID != 11000000007 {
+		t.Fatalf("retry run %+v", run.Items())
+	}
+	<-run.Done()
+}
+
+func TestRetryNeedsFailures(t *testing.T) {
+	s, srv := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "uk"})
+	if _, err := s.Retry(); err == nil {
+		t.Fatal("retry with no run should fail")
+	}
+	post(t, srv, runBody(1000000001))
+	<-s.Current().Done()
+	if _, err := s.Retry(); err == nil {
+		t.Fatal("retry with nothing failed should fail")
+	}
+}
