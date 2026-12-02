@@ -97,7 +97,7 @@ function setupHint() {
   const a = state.app;
   if (!a) return "";
   if (!a.user || !a.user.id) return "Add your cookie in Settings first.";
-  if (!a.userKey && a.groupKeys.length === 0) return "Add an API key in Settings first.";
+  if (!a.userKey) return "Add an API key in Settings first.";
   return "";
 }
 
@@ -295,23 +295,6 @@ function renderSettings() {
     $("quota-text").textContent = `${q.used} of ${q.limit}`;
     $("quota-fill").style.width = `${Math.min(100, (q.used / q.limit) * 100)}%`;
   }
-
-  $("group-keys").replaceChildren(
-    ...a.groupKeys.map((g) =>
-      el(
-        "li",
-        {},
-        el("span", {}, el("b", {}, `Group ${g.id}`), g.key),
-        el("button", {
-          class: "ghost small danger",
-          onclick: async () => {
-            await api(`/api/groupkey/${g.id}`, { method: "DELETE" });
-            refresh();
-          },
-        }, "Remove"),
-      ),
-    ),
-  );
 }
 
 function bindForm(formId, msgId, run) {
@@ -347,14 +330,6 @@ bindForm("form-key", "msg-key", async () => {
   return "Key saved";
 });
 
-bindForm("form-group", "msg-group", async () => {
-  const id = Number($("group-id").value.trim());
-  await post("/api/groupkey", { groupId: id, key: $("group-key").value.trim() });
-  $("group-id").value = "";
-  $("group-key").value = "";
-  return `Key saved for group ${id}`;
-});
-
 bindForm("form-port", "msg-port", async () => {
   await post("/api/port", { port: Number($("port").value) });
   return "Saved. Restart Silk to use the new port.";
@@ -365,7 +340,6 @@ $("btn-pause").addEventListener("click", () => {
   post(paused ? "/api/run/resume" : "/api/run/pause");
 });
 $("btn-cancel").addEventListener("click", () => post("/api/run/cancel"));
-$("group-id").addEventListener("input", (e) => (e.target.value = e.target.value.replace(/\D/g, "")));
 $("port").addEventListener("input", (e) => (e.target.value = e.target.value.replace(/\D/g, "")));
 
 window.addEventListener("hashchange", setView);

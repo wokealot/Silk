@@ -112,7 +112,7 @@
 
       <div class="group">
         <h2>Open Cloud API key</h2>
-        <p class="sub">Uploads use an API key. Make one at <a href="https://create.roblox.com/dashboard/credentials?activeTab=ApiKeysTab" target="_blank" rel="noreferrer">Creator Dashboard credentials</a>, add the Assets API with read and write, and paste it here.</p>
+        <p class="sub">Uploads use an API key. Make one at <a href="https://create.roblox.com/dashboard/credentials?activeTab=ApiKeysTab" target="_blank" rel="noreferrer">Creator Dashboard credentials</a>, add the Assets API with read and write, and paste it here. The same key uploads to groups you can create items in.</p>
         <form id="form-key" class="field">
           <label for="key">Your API key <span class="current" id="key-current"></span></label>
           <div class="row">
@@ -125,20 +125,6 @@
           <div class="quota-head"><span>Audio uploads this month</span><b id="quota-text"></b></div>
           <div class="meter"><div id="quota-fill"></div></div>
         </div>
-      </div>
-
-      <div class="group">
-        <h2>Group API keys</h2>
-        <p class="sub">Group games upload to the group, which needs a key created under that group.</p>
-        <ul class="keys" id="group-keys"></ul>
-        <form id="form-group" class="field">
-          <div class="row">
-            <input id="group-id" inputmode="numeric" placeholder="Group id" aria-label="Group id" class="narrow">
-            <input id="group-key" type="password" autocomplete="off" spellcheck="false" placeholder="Group API key" aria-label="Group API key">
-            <button type="submit">Add</button>
-          </div>
-          <p class="msg" id="msg-group"></p>
-        </form>
       </div>
 
       <div class="group">

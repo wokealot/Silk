@@ -14,13 +14,13 @@ func TestStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := Settings{Port: 40000, Cookie: "secret-cookie-value", UserKey: "user-key-value", GroupKeys: map[int64]string{42: "group-key-value"}}
+	in := Settings{Port: 40000, Cookie: "secret-cookie-value", UserKey: "user-key-value"}
 	if err := s.SaveSettings(in); err != nil {
 		t.Fatal(err)
 	}
 
 	raw, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
-	for _, secret := range []string{"secret-cookie-value", "user-key-value", "group-key-value"} {
+	for _, secret := range []string{"secret-cookie-value", "user-key-value"} {
 		if strings.Contains(string(raw), secret) {
 			t.Fatalf("%s stored in plain text", secret)
 		}
@@ -31,7 +31,7 @@ func TestStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Port != 40000 || out.Cookie != in.Cookie || out.UserKey != in.UserKey || out.GroupKeys[42] != "group-key-value" {
+	if out.Port != 40000 || out.Cookie != in.Cookie || out.UserKey != in.UserKey {
 		t.Fatalf("got %+v", out)
 	}
 }
@@ -42,7 +42,7 @@ func TestDefaultSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Port != 38073 || out.GroupKeys == nil {
+	if out.Port != 38073 {
 		t.Fatalf("got %+v", out)
 	}
 }

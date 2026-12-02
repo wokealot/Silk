@@ -6,7 +6,7 @@ App
 - New desktop window replaces the console. Shows every asset's step, rate limit waits, and lets you pause, cancel or skip a stuck asset.
 - Uploads stay under Open Cloud's limits instead of hitting 429 over and over, which is what made runs look stuck.
 - Sounds now upload through Open Cloud. Animations and meshes already did.
-- Group games use that group's API key.
+- One API key covers your account and the groups you can create items in.
 - Cookie and keys are saved encrypted. Past runs are kept in History.
 - Assets that were already reuploaded are swapped instantly on later runs.
 - Fixed retries sending empty bodies, the censored audio retry uploading nothing, a crash in the sound path, and creator games only reading the first page.

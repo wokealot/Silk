@@ -7,16 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"sync"
 	"time"
 )
 
 type Settings struct {
-	Port      int
-	Cookie    string
-	UserKey   string
-	GroupKeys map[int64]string
+	Port    int
+	Cookie  string
+	UserKey string
 }
 
 type Pair struct {
@@ -48,10 +46,9 @@ type Store struct {
 }
 
 type settingsFile struct {
-	Port      int               `json:"port"`
-	Cookie    string            `json:"cookie,omitempty"`
-	UserKey   string            `json:"userKey,omitempty"`
-	GroupKeys map[string]string `json:"groupKeys,omitempty"`
+	Port    int    `json:"port"`
+	Cookie  string `json:"cookie,omitempty"`
+	UserKey string `json:"userKey,omitempty"`
 }
 
 func Open(dir string) (*Store, error) {
@@ -97,7 +94,7 @@ func open(s string) (string, error) {
 }
 
 func (s *Store) LoadSettings() (Settings, error) {
-	out := Settings{Port: 38073, GroupKeys: map[int64]string{}}
+	out := Settings{Port: 38073}
 	b, err := os.ReadFile(filepath.Join(s.Dir, "settings.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return out, nil
@@ -119,28 +116,17 @@ func (s *Store) LoadSettings() (Settings, error) {
 	if out.UserKey, err = open(f.UserKey); err != nil {
 		return out, err
 	}
-	for k, v := range f.GroupKeys {
-		id, _ := strconv.ParseInt(k, 10, 64)
-		if out.GroupKeys[id], err = open(v); err != nil {
-			return out, err
-		}
-	}
 	return out, nil
 }
 
 func (s *Store) SaveSettings(in Settings) error {
-	f := settingsFile{Port: in.Port, GroupKeys: map[string]string{}}
+	f := settingsFile{Port: in.Port}
 	var err error
 	if f.Cookie, err = seal(in.Cookie); err != nil {
 		return err
 	}
 	if f.UserKey, err = seal(in.UserKey); err != nil {
 		return err
-	}
-	for id, k := range in.GroupKeys {
-		if f.GroupKeys[strconv.FormatInt(id, 10)], err = seal(k); err != nil {
-			return err
-		}
 	}
 	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {

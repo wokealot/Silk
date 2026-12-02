@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sort"
-	"strconv"
 	"sync"
 	"time"
 
@@ -39,17 +37,11 @@ type quotaView struct {
 	Limit int `json:"limit"`
 }
 
-type groupKeyView struct {
-	ID  int64  `json:"id"`
-	Key string `json:"key"`
-}
-
 type stateView struct {
 	Version   string                `json:"version"`
 	User      roblox.User           `json:"user"`
 	CookieSet bool                  `json:"cookieSet"`
 	UserKey   string                `json:"userKey"`
-	GroupKeys []groupKeyView        `json:"groupKeys"`
 	Port      int                   `json:"port"`
 	DataDir   string                `json:"dataDir"`
 	Run       *pipeline.RunSnapshot `json:"run"`
@@ -77,8 +69,6 @@ func (a *App) routes(mux *http.ServeMux) {
 	api.HandleFunc("GET /api/events", a.events)
 	api.HandleFunc("POST /api/cookie", a.saveCookie)
 	api.HandleFunc("POST /api/key", a.saveUserKey)
-	api.HandleFunc("POST /api/groupkey", a.saveGroupKey)
-	api.HandleFunc("DELETE /api/groupkey/{id}", a.removeGroupKey)
 	api.HandleFunc("POST /api/port", a.setPort)
 	api.HandleFunc("POST /api/run/{action}", a.runAction)
 	api.HandleFunc("GET /api/runs", a.runs)
@@ -137,15 +127,10 @@ func (a *App) snapshot() stateView {
 		User:      a.client.User(),
 		CookieSet: set.Cookie != "",
 		UserKey:   mask(set.UserKey),
-		GroupKeys: []groupKeyView{},
 		Port:      set.Port,
 		DataDir:   a.dir,
 		Items:     []pipeline.Item{},
 	}
-	for id, k := range set.GroupKeys {
-		v.GroupKeys = append(v.GroupKeys, groupKeyView{ID: id, Key: mask(k)})
-	}
-	sort.Slice(v.GroupKeys, func(i, j int) bool { return v.GroupKeys[i].ID < v.GroupKeys[j].ID })
 	if run := a.srv.Current(); run != nil {
 		snap := run.Snapshot()
 		v.Run, v.Items = &snap, run.Items()
@@ -287,38 +272,6 @@ func (a *App) resumeIfKeyPause() {
 	if run := a.srv.Current(); run != nil && run.Snapshot().State == pipeline.StatePaused {
 		run.Resume()
 	}
-}
-
-func (a *App) saveGroupKey(w http.ResponseWriter, r *http.Request) {
-	var b struct {
-		GroupID int64  `json:"groupId"`
-		Key     string `json:"key"`
-	}
-	if err := readJSON(r, &b); err != nil || b.GroupID <= 0 || b.Key == "" {
-		fail(w, http.StatusBadRequest, "enter a group id and an API key")
-		return
-	}
-	set, _ := a.st.LoadSettings()
-	set.GroupKeys[b.GroupID] = b.Key
-	if err := a.st.SaveSettings(set); err != nil {
-		fail(w, http.StatusInternalServerError, "could not save: "+err.Error())
-		return
-	}
-	a.resumeIfKeyPause()
-	w.WriteHeader(http.StatusNoContent)
-	go a.broadcastState()
-}
-
-func (a *App) removeGroupKey(w http.ResponseWriter, r *http.Request) {
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	set, _ := a.st.LoadSettings()
-	delete(set.GroupKeys, id)
-	if err := a.st.SaveSettings(set); err != nil {
-		fail(w, http.StatusInternalServerError, "could not save: "+err.Error())
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-	go a.broadcastState()
 }
 
 func (a *App) setPort(w http.ResponseWriter, r *http.Request) {

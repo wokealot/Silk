@@ -78,9 +78,6 @@ func setup(t *testing.T, f *fake, settings store.Settings) (*Server, *httptest.S
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.GroupKeys == nil {
-		settings.GroupKeys = map[int64]string{}
-	}
 	st.SaveSettings(settings)
 	s := New(st, f, "2.0.0", func() roblox.User { return roblox.User{ID: 77, Name: "woke"} })
 	s.Limits = pipeline.Limits{Create: 60000, Poll: 60000, Locate: 60000, Info: 60000}
@@ -120,7 +117,7 @@ func runBody(ids ...int64) map[string]any {
 }
 
 func TestStartAndPollCursor(t *testing.T) {
-	_, srv := setup(t, &fake{}, store.Settings{Cookie: "c", GroupKeys: map[int64]string{456: "gk"}})
+	_, srv := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "uk"})
 	code, out := post(t, srv, runBody(11, 12))
 	if code != 200 {
 		t.Fatalf("code %d %v", code, out)
@@ -158,7 +155,7 @@ func TestStartAndPollCursor(t *testing.T) {
 func TestBusy(t *testing.T) {
 	f := &fake{release: make(chan struct{})}
 	defer close(f.release)
-	_, srv := setup(t, f, store.Settings{Cookie: "c", GroupKeys: map[int64]string{456: "gk"}})
+	_, srv := setup(t, f, store.Settings{Cookie: "c", UserKey: "uk"})
 	if code, _ := post(t, srv, runBody(1)); code != 200 {
 		t.Fatalf("first %d", code)
 	}
@@ -168,7 +165,7 @@ func TestBusy(t *testing.T) {
 }
 
 func TestVersionMismatch(t *testing.T) {
-	_, srv := setup(t, &fake{}, store.Settings{Cookie: "c", GroupKeys: map[int64]string{456: "gk"}})
+	_, srv := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "uk"})
 	body := runBody(1)
 	body["pluginVersion"] = "1.7.2"
 	if code, _ := post(t, srv, body); code != 409 {
@@ -176,11 +173,20 @@ func TestVersionMismatch(t *testing.T) {
 	}
 }
 
-func TestGroupKeyMissing(t *testing.T) {
+func TestGroupUsesUserKey(t *testing.T) {
 	f := &fake{}
 	_, srv := setup(t, f, store.Settings{Cookie: "c", UserKey: "uk"})
 	code, out := post(t, srv, runBody(1))
-	if code != 401 || out["reason"] != "add an API key for group 456 in Silk settings" {
+	if code != 200 {
+		t.Fatalf("code %d %v", code, out)
+	}
+}
+
+func TestNoKey(t *testing.T) {
+	f := &fake{}
+	_, srv := setup(t, f, store.Settings{Cookie: "c"})
+	code, out := post(t, srv, runBody(1))
+	if code != 401 || out["reason"] != "add your API key in Silk settings" {
 		t.Fatalf("code %d %v", code, out)
 	}
 	if f.calls != 0 {

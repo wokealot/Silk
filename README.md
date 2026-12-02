@@ -13,7 +13,7 @@ Use it for assets you have the rights to: your own uploads on an old account, ga
 ## Setup
 
 1. Run `Silk.exe`. It opens its own window.
-2. In Settings, paste your `.ROBLOSECURITY` cookie and an Open Cloud API key with Assets read and write. For group games, add an API key made under that group too.
+2. In Settings, paste your `.ROBLOSECURITY` cookie and an Open Cloud API key with Assets read and write. The same key uploads to groups your account can create items in.
 3. Put `Silk.rbxmx` in your Studio plugins folder and open the Silk panel from the Plugins tab.
 4. In Studio, enable HTTP requests for the place and allow the plugin's script injection prompt.
 

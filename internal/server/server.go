@@ -72,7 +72,7 @@ func (s *Server) readiness() (bool, string) {
 		return false, "could not read Silk settings"
 	case s.user().ID == 0:
 		return false, "add your cookie in Silk settings"
-	case set.UserKey == "" && len(set.GroupKeys) == 0:
+	case set.UserKey == "":
 		return false, "add an API key in Silk settings"
 	}
 	return true, ""
@@ -136,26 +136,24 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if set.UserKey == "" {
+		reason(w, http.StatusUnauthorized, "add your API key in Silk settings")
+		return
+	}
+
 	cfg := pipeline.Config{
-		AssetType: b.AssetType,
-		IDs:       b.IDs,
-		PlaceID:   b.PlaceID,
-		PlaceIDs:  b.PlaceIDs,
-		UserID:    u.ID,
-		Limits:    s.Limits,
+		AssetType:   b.AssetType,
+		IDs:         b.IDs,
+		PlaceID:     b.PlaceID,
+		PlaceIDs:    b.PlaceIDs,
+		CreatorType: "User",
+		CreatorID:   u.ID,
+		UserID:      u.ID,
+		Key:         set.UserKey,
+		Limits:      s.Limits,
 	}
 	if b.IsGroup {
-		cfg.CreatorType, cfg.CreatorID, cfg.Key = "Group", b.CreatorID, set.GroupKeys[b.CreatorID]
-		if cfg.Key == "" {
-			reason(w, http.StatusUnauthorized, fmt.Sprintf("add an API key for group %d in Silk settings", b.CreatorID))
-			return
-		}
-	} else {
-		cfg.CreatorType, cfg.CreatorID, cfg.Key = "User", u.ID, set.UserKey
-		if cfg.Key == "" {
-			reason(w, http.StatusUnauthorized, "add your API key in Silk settings")
-			return
-		}
+		cfg.CreatorType, cfg.CreatorID = "Group", b.CreatorID
 	}
 
 	run := pipeline.Start(context.Background(), s.api, s.st, cfg)
