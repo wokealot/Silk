@@ -103,3 +103,26 @@ func TestForgetIDs(t *testing.T) {
 		t.Fatal("ids still remembered after forgetting")
 	}
 }
+
+func TestExportImportIDs(t *testing.T) {
+	a, _ := Open(t.TempDir())
+	a.MapPut(1000000001, "User:1", 2000000001)
+	a.MapPut(1000000002, "Group:9", 2000000002)
+	out := a.ExportIDs()
+
+	b, _ := Open(t.TempDir())
+	b.MapPut(1000000003, "User:1", 2000000003)
+	n, err := b.ImportIDs(out)
+	if err != nil || n != 2 {
+		t.Fatalf("imported %d %v", n, err)
+	}
+	if got, ok := b.MapGet(1000000002, "Group:9"); !ok || got != 2000000002 {
+		t.Fatal("imported id missing")
+	}
+	if _, ok := b.MapGet(1000000003, "User:1"); !ok {
+		t.Fatal("import wiped existing ids")
+	}
+	if n, _ := b.ImportIDs(out); n != 0 {
+		t.Fatalf("re-import counted %d as new", n)
+	}
+}

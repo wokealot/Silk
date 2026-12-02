@@ -313,3 +313,23 @@ func TestCheckIncludesSoundQuota(t *testing.T) {
 		t.Fatal("unknown quota was sent as a number")
 	}
 }
+
+func TestTargetsRoute(t *testing.T) {
+	s, srv := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "uk"})
+	s.Groups = func(ctx context.Context, userID int64) ([]roblox.Group, error) {
+		return []roblox.Group{{ID: 11, Name: "Studio A"}}, nil
+	}
+	resp, err := http.Get(srv.URL + "/targets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		User   roblox.Group   `json:"user"`
+		Groups []roblox.Group `json:"groups"`
+	}
+	json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode != 200 || out.User.ID != 77 || out.User.Name != "woke" || len(out.Groups) != 1 || out.Groups[0].Name != "Studio A" {
+		t.Fatalf("code %d %+v", resp.StatusCode, out)
+	}
+}

@@ -68,3 +68,28 @@ func (c *Client) Avatar(ctx context.Context, userID int64) (string, error) {
 	}
 	return resp.Data[0].ImageURL, nil
 }
+
+type Group struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+func (c *Client) UserGroups(ctx context.Context, userID int64) ([]Group, error) {
+	b, err := c.Do(ctx, Request{Method: "GET", URL: fmt.Sprintf("%s/v2/users/%d/groups/roles", c.Hosts.Groups, userID)})
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		Data []struct {
+			Group Group `json:"group"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(b, &resp); err != nil {
+		return nil, err
+	}
+	groups := make([]Group, 0, len(resp.Data))
+	for _, d := range resp.Data {
+		groups = append(groups, d.Group)
+	}
+	return groups, nil
+}

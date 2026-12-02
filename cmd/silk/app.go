@@ -157,6 +157,24 @@ func (a *App) routes(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusNoContent)
 		go a.broadcastState()
 	})
+	api.HandleFunc("GET /api/ids/export", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="silk-ids.json"`)
+		json.NewEncoder(w).Encode(a.st.ExportIDs())
+	})
+	api.HandleFunc("POST /api/ids/import", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]map[int64]int64
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20)).Decode(&in); err != nil {
+			fail(w, http.StatusBadRequest, "that isn't a Silk id file")
+			return
+		}
+		added, err := a.st.ImportIDs(in)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]int{"added": added})
+	})
 	api.HandleFunc("POST /api/forget", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.st.ForgetIDs(); err != nil {
 			fail(w, http.StatusInternalServerError, err.Error())
@@ -179,7 +197,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.Handle("/api/", uiGuard(a.token, api))
 
 	plugin := a.logFailures(a.srv.Handler())
-	for _, p := range []string{"/status", "/runs", "/runs/", "/check"} {
+	for _, p := range []string{"/status", "/runs", "/runs/", "/check", "/targets"} {
 		mux.Handle(p, pluginGuard(plugin))
 	}
 	mux.Handle("POST /handoff", pluginGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

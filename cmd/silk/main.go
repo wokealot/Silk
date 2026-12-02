@@ -161,6 +161,7 @@ func main() {
 	app.quit = func() { once.Do(func() { close(done) }) }
 	srv.OnRun = app.pump
 	srv.Build = build
+	srv.Groups = client.UserGroups
 	srv.Quota = func() (int, bool) {
 		q := app.currentQuota(false)
 		if q == nil {

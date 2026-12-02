@@ -122,3 +122,16 @@ func TestAssetsInfoFallsBackWhenBatchEndpointIsGone(t *testing.T) {
 		t.Fatalf("got %+v", infos)
 	}
 }
+
+func TestUserGroups(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v2/users/7/groups/roles" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		io.WriteString(w, `{"data":[{"group":{"id":11,"name":"Studio A"},"role":{"rank":255}},{"group":{"id":12,"name":"Fans"},"role":{"rank":1}}]}`)
+	})
+	got, err := c.UserGroups(context.Background(), 7)
+	if err != nil || len(got) != 2 || got[0].ID != 11 || got[0].Name != "Studio A" || got[1].Name != "Fans" {
+		t.Fatalf("got %+v %v", got, err)
+	}
+}

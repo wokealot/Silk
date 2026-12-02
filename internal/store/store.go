@@ -208,3 +208,41 @@ func (s *Store) ForgetIDs() error {
 	}
 	return err
 }
+
+func (s *Store) ExportIDs() map[string]map[int64]int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]map[int64]int64{}
+	for target, ids := range s.ids {
+		out[target] = map[int64]int64{}
+		for oldID, newID := range ids {
+			out[target][oldID] = newID
+		}
+	}
+	return out
+}
+
+func (s *Store) ImportIDs(in map[string]map[int64]int64) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	added := 0
+	for target, ids := range in {
+		if s.ids[target] == nil {
+			s.ids[target] = map[int64]int64{}
+		}
+		for oldID, newID := range ids {
+			if oldID <= 0 || newID <= 0 {
+				continue
+			}
+			if s.ids[target][oldID] != newID {
+				added++
+			}
+			s.ids[target][oldID] = newID
+		}
+	}
+	b, err := json.Marshal(s.ids)
+	if err != nil {
+		return 0, err
+	}
+	return added, writeFile(filepath.Join(s.Dir, "map.json"), b)
+}

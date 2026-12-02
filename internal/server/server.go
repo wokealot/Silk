@@ -21,6 +21,7 @@ type Server struct {
 	OnRun  func(*pipeline.Run)
 	Build  string
 	Quota  func() (int, bool)
+	Groups func(ctx context.Context, userID int64) ([]roblox.Group, error)
 
 	st      *store.Store
 	api     pipeline.API
@@ -95,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /runs", s.start)
 	mux.HandleFunc("GET /runs/{id}/results", s.results)
 	mux.HandleFunc("POST /check", s.check)
+	mux.HandleFunc("GET /targets", s.targets)
 	return mux
 }
 
@@ -290,4 +292,19 @@ func (s *Server) results(w http.ResponseWriter, r *http.Request) {
 			return ids
 		}(),
 	})
+}
+
+func (s *Server) targets(w http.ResponseWriter, r *http.Request) {
+	u := s.user()
+	if u.ID == 0 {
+		reason(w, http.StatusUnauthorized, "add your cookie in Silk settings")
+		return
+	}
+	groups := []roblox.Group{}
+	if s.Groups != nil {
+		if got, err := s.Groups(r.Context(), u.ID); err == nil {
+			groups = got
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": roblox.Group{ID: u.ID, Name: u.Name}, "groups": groups})
 }

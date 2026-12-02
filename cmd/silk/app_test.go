@@ -27,6 +27,7 @@ func TestEveryPluginRouteReachesTheServer(t *testing.T) {
 		{"POST", "/runs"},
 		{"GET", "/runs/abc/results"},
 		{"POST", "/check"},
+		{"GET", "/targets"},
 	} {
 		req := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
 		req.Host = "127.0.0.1:38073"
@@ -73,5 +74,33 @@ func TestQuitWaitsForARunningRun(t *testing.T) {
 	}
 	if quitDue(false, 0, long, 8*time.Second, false) {
 		t.Fatal("quit before the window ever connected")
+	}
+}
+
+func TestIDExportImportRoutes(t *testing.T) {
+	st, _ := store.Open(t.TempDir())
+	st.MapPut(1000000001, "User:1", 2000000001)
+	client := roblox.New(roblox.DefaultHosts())
+	app := &App{st: st, client: client, srv: server.New(st, client, version, client.User), hub: newHub(), token: "t", dir: t.TempDir()}
+	mux := http.NewServeMux()
+	app.routes(mux)
+
+	req := httptest.NewRequest("GET", "/api/ids/export", nil)
+	req.Host, req.Header = "127.0.0.1:38073", http.Header{"X-Silk-Token": {"t"}}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "2000000001") || !strings.Contains(rec.Header().Get("Content-Disposition"), "attachment") {
+		t.Fatalf("export %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest("POST", "/api/ids/import", strings.NewReader(`{"Group:9":{"1000000002":2000000002}}`))
+	req.Host, req.Header = "127.0.0.1:38073", http.Header{"X-Silk-Token": {"t"}, "Content-Type": {"application/json"}}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"added":1`) {
+		t.Fatalf("import %d %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := st.MapGet(1000000002, "Group:9"); !ok {
+		t.Fatal("imported id not saved")
 	}
 }

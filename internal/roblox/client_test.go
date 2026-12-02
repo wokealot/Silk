@@ -17,7 +17,7 @@ func testClient(t *testing.T, h http.HandlerFunc) *Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	c := New(Hosts{Users: srv.URL, Develop: srv.URL, AssetDelivery: srv.URL, Games: srv.URL, APIs: srv.URL, Thumbnails: srv.URL, Economy: srv.URL})
+	c := New(Hosts{Users: srv.URL, Develop: srv.URL, AssetDelivery: srv.URL, Games: srv.URL, APIs: srv.URL, Thumbnails: srv.URL, Economy: srv.URL, Groups: srv.URL})
 	c.cookie = testCookie
 	return c
 }
