@@ -89,7 +89,7 @@ func fastLimits() Limits {
 }
 
 func cfg(ids ...int64) Config {
-	return Config{AssetType: "Animation", IDs: ids, PlaceID: 5, CreatorType: "Group", CreatorID: 9, Key: "K", Limits: fastLimits()}
+	return Config{AssetType: "Animation", IDs: ids, PlaceID: 1000000005, CreatorType: "Group", CreatorID: 9, Key: "K", Limits: fastLimits()}
 }
 
 func openStore(t *testing.T) *store.Store {
@@ -121,9 +121,9 @@ func notDone(f *fakeAPI) {
 
 func TestHappyPath(t *testing.T) {
 	f := newFake()
-	f.anim(1, 2, 3)
+	f.anim(1000000001, 1000000002, 1000000003)
 	st := openStore(t)
-	r := Start(context.Background(), f, st, cfg(1, 2, 3))
+	r := Start(context.Background(), f, st, cfg(1000000001, 1000000002, 1000000003))
 	snap := wait(t, r)
 	if snap.Done != 3 || snap.Failed != 0 {
 		t.Fatalf("snap %+v", snap)
@@ -132,7 +132,7 @@ func TestHappyPath(t *testing.T) {
 	if len(pairs) != 3 || next != 3 || !done {
 		t.Fatalf("results %v %d %v", pairs, next, done)
 	}
-	if _, ok := st.MapGet(1, "Group:9"); !ok {
+	if _, ok := st.MapGet(1000000001, "Group:9"); !ok {
 		t.Fatal("map cache not filled")
 	}
 	if f.creates[0].GroupID != 9 || f.creates[0].ContentType != "model/x-rbxm" || f.creates[0].AssetType != "Animation" {
@@ -146,8 +146,8 @@ func TestHappyPath(t *testing.T) {
 
 func TestUserUploadUsesUserID(t *testing.T) {
 	f := newFake()
-	f.anim(1)
-	c := cfg(1)
+	f.anim(1000000001)
+	c := cfg(1000000001)
 	c.CreatorType, c.CreatorID, c.UserID = "User", 50, 50
 	wait(t, Start(context.Background(), f, openStore(t), c))
 	if f.creates[0].UserID != 50 || f.creates[0].GroupID != 0 {
@@ -157,10 +157,10 @@ func TestUserUploadUsesUserID(t *testing.T) {
 
 func TestCacheHitSkipsAPI(t *testing.T) {
 	f := newFake()
-	f.anim(1)
+	f.anim(1000000001)
 	st := openStore(t)
-	st.MapPut(1, "Group:9", 555)
-	r := Start(context.Background(), f, st, cfg(1))
+	st.MapPut(1000000001, "Group:9", 555)
+	r := Start(context.Background(), f, st, cfg(1000000001))
 	snap := wait(t, r)
 	pairs, _, _ := r.Results(0)
 	if snap.Done != 1 || len(f.creates) != 0 || len(pairs) != 1 || pairs[0].NewID != 555 {
@@ -170,11 +170,11 @@ func TestCacheHitSkipsAPI(t *testing.T) {
 
 func TestDropsWrongTypeAndDupes(t *testing.T) {
 	f := newFake()
-	f.anim(5)
-	f.info[6] = roblox.AssetInfo{ID: 6, TypeID: 3, CreatorType: "User", CreatorID: 77}
-	r := Start(context.Background(), f, openStore(t), cfg(5, 5, 6))
+	f.anim(1000000005)
+	f.info[1000000006] = roblox.AssetInfo{ID: 1000000006, TypeID: 3, CreatorType: "User", CreatorID: 77}
+	r := Start(context.Background(), f, openStore(t), cfg(1000000005, 1000000005, 1000000006))
 	snap := wait(t, r)
-	if len(f.locates) != 1 || len(f.locates[0]) != 1 || f.locates[0][0] != 5 {
+	if len(f.locates) != 1 || len(f.locates[0]) != 1 || f.locates[0][0] != 1000000005 {
 		t.Fatalf("locates %v", f.locates)
 	}
 	if snap.Total != 2 || snap.Skipped != 1 {
@@ -184,8 +184,8 @@ func TestDropsWrongTypeAndDupes(t *testing.T) {
 
 func TestSkipsOwnAssets(t *testing.T) {
 	f := newFake()
-	f.info[8] = roblox.AssetInfo{ID: 8, TypeID: 24, CreatorType: "Group", CreatorID: 9}
-	r := Start(context.Background(), f, openStore(t), cfg(8))
+	f.info[1000000008] = roblox.AssetInfo{ID: 1000000008, TypeID: 24, CreatorType: "Group", CreatorID: 9}
+	r := Start(context.Background(), f, openStore(t), cfg(1000000008))
 	snap := wait(t, r)
 	if snap.Skipped != 1 || len(f.locates) != 0 {
 		t.Fatalf("snap %+v", snap)
@@ -194,11 +194,11 @@ func TestSkipsOwnAssets(t *testing.T) {
 
 func TestNoPlaceFailsFast(t *testing.T) {
 	f := newFake()
-	f.anim(1)
+	f.anim(1000000001)
 	f.locate = func(ids []int64, place int64) ([]roblox.Location, error) {
 		return []roblox.Location{{AssetID: ids[0], Error: "User is not authorized to access Asset."}}, nil
 	}
-	c := cfg(1)
+	c := cfg(1000000001)
 	c.PlaceID = 0
 	start := time.Now()
 	r := Start(context.Background(), f, openStore(t), c)
@@ -213,7 +213,7 @@ func TestNoPlaceFailsFast(t *testing.T) {
 
 func TestPlacesTriedInOrder(t *testing.T) {
 	f := newFake()
-	f.anim(1, 2)
+	f.anim(1000000001, 1000000002)
 	f.places = []int64{100, 200}
 	var mu sync.Mutex
 	var tried []int64
@@ -230,7 +230,7 @@ func TestPlacesTriedInOrder(t *testing.T) {
 		}
 		return out, nil
 	}
-	c := cfg(1, 2)
+	c := cfg(1000000001, 1000000002)
 	c.PlaceID = 0
 	snap := wait(t, Start(context.Background(), f, openStore(t), c))
 	if snap.Done != 2 || len(tried) < 2 || tried[0] != 100 || tried[1] != 200 {
@@ -240,7 +240,7 @@ func TestPlacesTriedInOrder(t *testing.T) {
 
 func TestCookieExpiredPauses(t *testing.T) {
 	f := newFake()
-	f.anim(1)
+	f.anim(1000000001)
 	var mu sync.Mutex
 	calls := 0
 	base := f.locate
@@ -254,7 +254,7 @@ func TestCookieExpiredPauses(t *testing.T) {
 		}
 		return base(ids, place)
 	}
-	r := Start(context.Background(), f, openStore(t), cfg(1))
+	r := Start(context.Background(), f, openStore(t), cfg(1000000001))
 	deadline := time.Now().Add(2 * time.Second)
 	for r.Snapshot().State != StatePaused {
 		if time.Now().After(deadline) {
@@ -273,7 +273,7 @@ func TestCookieExpiredPauses(t *testing.T) {
 
 func TestRateLimitPausesOnlyCreate(t *testing.T) {
 	f := newFake()
-	f.anim(1)
+	f.anim(1000000001)
 	first := true
 	notDone(f)
 	base := f.create
@@ -285,7 +285,7 @@ func TestRateLimitPausesOnlyCreate(t *testing.T) {
 		return base(r)
 	}
 	f.getOp = func(string) (roblox.Operation, error) { return roblox.Operation{Done: true, AssetID: 9}, nil }
-	c := cfg(1)
+	c := cfg(1000000001)
 	c.Key = "rate-key"
 	snap := wait(t, Start(context.Background(), f, openStore(t), c))
 	if snap.Done != 1 {
@@ -299,10 +299,10 @@ func TestRateLimitPausesOnlyCreate(t *testing.T) {
 
 func TestSkip(t *testing.T) {
 	f := newFake()
-	f.anim(1)
+	f.anim(1000000001)
 	notDone(f)
 	f.getOp = func(string) (roblox.Operation, error) { return roblox.Operation{Done: false}, nil }
-	r := Start(context.Background(), f, openStore(t), cfg(1))
+	r := Start(context.Background(), f, openStore(t), cfg(1000000001))
 	deadline := time.Now().Add(2 * time.Second)
 	for r.Items()[0].State != StateProcessing {
 		if time.Now().After(deadline) {
@@ -310,7 +310,7 @@ func TestSkip(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	r.Skip(1)
+	r.Skip(1000000001)
 	snap := wait(t, r)
 	if snap.Skipped != 1 || r.Items()[0].State != StateSkipped {
 		t.Fatalf("snap %+v", snap)
@@ -323,10 +323,10 @@ func TestWatchdog(t *testing.T) {
 	defer func() { watchdog = old }()
 
 	f := newFake()
-	f.anim(1)
+	f.anim(1000000001)
 	notDone(f)
 	f.getOp = func(string) (roblox.Operation, error) { return roblox.Operation{Done: false}, nil }
-	r := Start(context.Background(), f, openStore(t), cfg(1))
+	r := Start(context.Background(), f, openStore(t), cfg(1000000001))
 	snap := wait(t, r)
 	if snap.Failed != 1 || r.Items()[0].Reason != "stuck at Processing" {
 		t.Fatalf("snap %+v item %+v", snap, r.Items()[0])
@@ -335,7 +335,7 @@ func TestWatchdog(t *testing.T) {
 
 func TestModeratedRetriesCensored(t *testing.T) {
 	f := newFake()
-	f.anim(1)
+	f.anim(1000000001)
 	first := true
 	base := f.create
 	f.create = func(r roblox.CreateRequest) (roblox.Operation, error) {
@@ -345,7 +345,7 @@ func TestModeratedRetriesCensored(t *testing.T) {
 		}
 		return base(r)
 	}
-	snap := wait(t, Start(context.Background(), f, openStore(t), cfg(1)))
+	snap := wait(t, Start(context.Background(), f, openStore(t), cfg(1000000001)))
 	if snap.Done != 1 || len(f.creates) != 2 || f.creates[1].Name != "[Censored]" {
 		t.Fatalf("snap %+v creates %+v", snap, f.creates)
 	}
@@ -353,9 +353,9 @@ func TestModeratedRetriesCensored(t *testing.T) {
 
 func TestQuotaFailsItem(t *testing.T) {
 	f := newFake()
-	f.info[1] = roblox.AssetInfo{ID: 1, Name: "s", TypeID: 3, CreatorType: "User", CreatorID: 77}
+	f.info[1000000001] = roblox.AssetInfo{ID: 1000000001, Name: "s", TypeID: 3, CreatorType: "User", CreatorID: 77}
 	f.create = func(roblox.CreateRequest) (roblox.Operation, error) { return roblox.Operation{}, roblox.ErrQuota }
-	c := cfg(1)
+	c := cfg(1000000001)
 	c.AssetType = "Sound"
 	r := Start(context.Background(), f, openStore(t), c)
 	snap := wait(t, r)
@@ -369,10 +369,10 @@ func TestQuotaFailsItem(t *testing.T) {
 
 func TestCancel(t *testing.T) {
 	f := newFake()
-	f.anim(1)
+	f.anim(1000000001)
 	notDone(f)
 	f.getOp = func(string) (roblox.Operation, error) { return roblox.Operation{}, nil }
-	r := Start(context.Background(), f, openStore(t), cfg(1))
+	r := Start(context.Background(), f, openStore(t), cfg(1000000001))
 	time.Sleep(50 * time.Millisecond)
 	r.Cancel()
 	snap := wait(t, r)
@@ -392,5 +392,52 @@ func TestSniffAudio(t *testing.T) {
 		if got := sniffAudioType([]byte(in)); got != want {
 			t.Errorf("%q: got %s want %s", in, got, want)
 		}
+	}
+}
+
+type strictInfo struct {
+	*fakeAPI
+	calls int
+}
+
+func (s *strictInfo) AssetsInfo(ctx context.Context, ids []int64) ([]roblox.AssetInfo, error) {
+	s.calls++
+	for _, id := range ids {
+		if _, ok := s.info[id]; !ok {
+			return nil, &roblox.StatusError{Code: 400, Message: "One or more of AssetIds are invalid."}
+		}
+	}
+	return s.fakeAPI.AssetsInfo(ctx, ids)
+}
+
+func TestInvalidIDsDontSinkBatch(t *testing.T) {
+	f := newFake()
+	ids := []int64{16777215}
+	for i := int64(0); i < 40; i++ {
+		f.anim(110000000000000 + i)
+		ids = append(ids, 110000000000000+i)
+	}
+	ids = append(ids, 1048576, 4294967296)
+	api := &strictInfo{fakeAPI: f}
+	r := Start(context.Background(), api, openStore(t), cfg(ids...))
+	snap := wait(t, r)
+	if snap.Done != 40 || snap.Failed != 0 || snap.Skipped != 3 {
+		t.Fatalf("snap %+v", snap)
+	}
+	for _, it := range r.Items() {
+		if it.State == StateSkipped && it.Reason != "not an asset" {
+			t.Fatalf("item %+v", it)
+		}
+	}
+}
+
+func TestTinyIDsSkippedWithoutLookup(t *testing.T) {
+	f := newFake()
+	f.anim(110000000000001)
+	api := &strictInfo{fakeAPI: f}
+	r := Start(context.Background(), api, openStore(t), cfg(0, 1, 110000000000001))
+	snap := wait(t, r)
+	if snap.Done != 1 || snap.Skipped != 2 || api.calls != 1 {
+		t.Fatalf("snap %+v calls %d", snap, api.calls)
 	}
 }

@@ -524,6 +524,10 @@ func (r *Run) run() {
 
 	var todo []*item
 	for _, it := range r.items {
+		if it.ID < 1000000 {
+			r.skip(it, "not an asset")
+			continue
+		}
 		if newID, hit := r.st.MapGet(it.ID, r.target); hit {
 			r.complete(it, newID)
 			continue
@@ -566,21 +570,52 @@ func ids(items []*item) []int64 {
 	return out
 }
 
+func invalidIDs(err error) bool {
+	var se *roblox.StatusError
+	return errors.As(err, &se) && se.Code == 400
+}
+
+func (r *Run) lookup(ids []int64) ([]roblox.AssetInfo, []int64, error) {
+	var infos []roblox.AssetInfo
+	err := r.call(r.ctx, nil, infoBucket, func() (err error) {
+		infos, err = r.api.AssetsInfo(r.ctx, ids)
+		return err
+	})
+	if err == nil || !invalidIDs(err) {
+		return infos, nil, err
+	}
+	if len(ids) == 1 {
+		return nil, ids, nil
+	}
+
+	half := len(ids) / 2
+	left, badLeft, err := r.lookup(ids[:half])
+	if err != nil {
+		return nil, nil, err
+	}
+	right, badRight, err := r.lookup(ids[half:])
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(left, right...), append(badLeft, badRight...), nil
+}
+
 func (r *Run) info(chunk []*item, typeID int32, label string) []*item {
 	for _, it := range chunk {
 		r.set(it, StateInfo)
 	}
 
-	var infos []roblox.AssetInfo
-	err := r.call(r.ctx, nil, infoBucket, func() (err error) {
-		infos, err = r.api.AssetsInfo(r.ctx, ids(chunk))
-		return err
-	})
+	infos, bad, err := r.lookup(ids(chunk))
 	if err != nil {
 		for _, it := range chunk {
 			r.fail(it, "could not read asset info: "+err.Error())
 		}
 		return nil
+	}
+
+	invalid := make(map[int64]bool, len(bad))
+	for _, id := range bad {
+		invalid[id] = true
 	}
 
 	byID := make(map[int64]roblox.AssetInfo, len(infos))
@@ -592,6 +627,8 @@ func (r *Run) info(chunk []*item, typeID int32, label string) []*item {
 	for _, it := range chunk {
 		in, found := byID[it.ID]
 		switch {
+		case invalid[it.ID]:
+			r.skip(it, "not an asset")
 		case !found:
 			r.skip(it, "not found")
 		case in.TypeID != typeID:

@@ -118,7 +118,7 @@ func runBody(ids ...int64) map[string]any {
 
 func TestStartAndPollCursor(t *testing.T) {
 	_, srv := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "uk"})
-	code, out := post(t, srv, runBody(11, 12))
+	code, out := post(t, srv, runBody(11000000001, 12000000001))
 	if code != 200 {
 		t.Fatalf("code %d %v", code, out)
 	}
@@ -156,17 +156,17 @@ func TestBusy(t *testing.T) {
 	f := &fake{release: make(chan struct{})}
 	defer close(f.release)
 	_, srv := setup(t, f, store.Settings{Cookie: "c", UserKey: "uk"})
-	if code, _ := post(t, srv, runBody(1)); code != 200 {
+	if code, _ := post(t, srv, runBody(10000000001)); code != 200 {
 		t.Fatalf("first %d", code)
 	}
-	if code, _ := post(t, srv, runBody(2)); code != 503 {
+	if code, _ := post(t, srv, runBody(20000000001)); code != 503 {
 		t.Fatalf("second %d", code)
 	}
 }
 
 func TestVersionMismatch(t *testing.T) {
 	_, srv := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "uk"})
-	body := runBody(1)
+	body := runBody(10000000001)
 	body["pluginVersion"] = "1.7.2"
 	if code, _ := post(t, srv, body); code != 409 {
 		t.Fatalf("code %d", code)
@@ -176,7 +176,7 @@ func TestVersionMismatch(t *testing.T) {
 func TestGroupUsesUserKey(t *testing.T) {
 	f := &fake{}
 	_, srv := setup(t, f, store.Settings{Cookie: "c", UserKey: "uk"})
-	code, out := post(t, srv, runBody(1))
+	code, out := post(t, srv, runBody(10000000001))
 	if code != 200 {
 		t.Fatalf("code %d %v", code, out)
 	}
@@ -185,7 +185,7 @@ func TestGroupUsesUserKey(t *testing.T) {
 func TestNoKey(t *testing.T) {
 	f := &fake{}
 	_, srv := setup(t, f, store.Settings{Cookie: "c"})
-	code, out := post(t, srv, runBody(1))
+	code, out := post(t, srv, runBody(10000000001))
 	if code != 401 || out["reason"] != "add your API key in Silk settings" {
 		t.Fatalf("code %d %v", code, out)
 	}
