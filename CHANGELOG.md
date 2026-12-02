@@ -21,6 +21,8 @@ Plugin
 - Image tab has filters for decals, UI images, particles, mesh textures and skies, so you only reupload the kinds you want.
 - Shows what it found before uploading. Ids you own, or of the wrong type, start unchecked.
 - Retry failed and Undo last run buttons.
+- Scans the place once in the background, so switching tabs is instant.
+- Clear messages when something's wrong, like HTTP requests being off or Silk not running, with details in the Output window.
 - Mesh parts are swapped in place with ApplyMesh, so children, joints and properties are kept.
 - Removed the old theme system and the Discord links.
 
