@@ -1,3 +1,9 @@
+# 1.1.1
+
+- Reupload all now goes straight to uploading. Assets you already own, wrong types and broken ids are skipped for you.
+- Turn on "Review before uploading" in the plugin if you want to pick ids by hand first.
+- Fixed tags getting cut off in the review list.
+
 # 1.1.0
 
 Renamed to Silk and rebuilt both halves.

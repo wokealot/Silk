@@ -1908,6 +1908,206 @@
 									]
 								}
 							]
+						},
+						{
+							"name": "Review",
+							"className": "Frame",
+							"properties": {
+								"Size": {
+									"UDim2": [
+										[
+											1,
+											0
+										],
+										[
+											0,
+											26
+										]
+									]
+								},
+								"BorderSizePixel": {
+									"Int32": 0
+								},
+								"BackgroundTransparency": {
+									"Float32": 1
+								},
+								"LayoutOrder": {
+									"Int32": 4
+								}
+							},
+							"children": [
+								{
+									"name": "Label",
+									"className": "TextLabel",
+									"properties": {
+										"Text": {
+											"String": "Review before uploading"
+										},
+										"Size": {
+											"UDim2": [
+												[
+													1,
+													-50
+												],
+												[
+													1,
+													0
+												]
+											]
+										},
+										"BackgroundTransparency": {
+											"Float32": 1
+										},
+										"BorderSizePixel": {
+											"Int32": 0
+										},
+										"FontFace": {
+											"Font": {
+												"family": "rbxasset://fonts/families/BuilderSans.json",
+												"weight": "Regular",
+												"style": "Normal"
+											}
+										},
+										"TextSize": {
+											"Float32": 13
+										},
+										"TextXAlignment": {
+											"Enum": 0
+										},
+										"TextYAlignment": {
+											"Enum": 1
+										}
+									}
+								},
+								{
+									"name": "Track",
+									"className": "TextButton",
+									"properties": {
+										"Text": {
+											"String": ""
+										},
+										"Size": {
+											"UDim2": [
+												[
+													0,
+													34
+												],
+												[
+													0,
+													18
+												]
+											]
+										},
+										"BackgroundTransparency": {
+											"Float32": 0
+										},
+										"BorderSizePixel": {
+											"Int32": 0
+										},
+										"FontFace": {
+											"Font": {
+												"family": "rbxasset://fonts/families/BuilderSans.json",
+												"weight": "SemiBold",
+												"style": "Normal"
+											}
+										},
+										"TextSize": {
+											"Float32": 13
+										},
+										"AutoButtonColor": {
+											"Bool": false
+										},
+										"Position": {
+											"UDim2": [
+												[
+													1,
+													0
+												],
+												[
+													0.5,
+													0
+												]
+											]
+										},
+										"AnchorPoint": {
+											"Vector2": [
+												1,
+												0.5
+											]
+										}
+									},
+									"children": [
+										{
+											"name": "Corner",
+											"className": "UICorner",
+											"properties": {
+												"CornerRadius": {
+													"UDim": [
+														0,
+														9
+													]
+												}
+											}
+										},
+										{
+											"name": "Knob",
+											"className": "Frame",
+											"properties": {
+												"Size": {
+													"UDim2": [
+														[
+															0,
+															14
+														],
+														[
+															0,
+															14
+														]
+													]
+												},
+												"BorderSizePixel": {
+													"Int32": 0
+												},
+												"BackgroundTransparency": {
+													"Float32": 0
+												},
+												"Position": {
+													"UDim2": [
+														[
+															0,
+															2
+														],
+														[
+															0.5,
+															0
+														]
+													]
+												},
+												"AnchorPoint": {
+													"Vector2": [
+														0,
+														0.5
+													]
+												}
+											},
+											"children": [
+												{
+													"name": "Corner",
+													"className": "UICorner",
+													"properties": {
+														"CornerRadius": {
+															"UDim": [
+																0,
+																7
+															]
+														}
+													}
+												}
+											]
+										}
+									]
+								}
+							]
 						}
 					]
 				},

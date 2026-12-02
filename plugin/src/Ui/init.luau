@@ -84,6 +84,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local Sources = Thread:Value(Setting(Plugin, "Sources", DefaultSources))
 	local Places = Thread:Value(Setting(Plugin, "Places", {}))
 	local Kinds = Thread:Value(Setting(Plugin, "ImageKinds", DefaultKinds))
+	local ReviewFirst = Thread:Value(Setting(Plugin, "ReviewFirst", false))
 	local Status = Thread:Value({ Connected = false, Ready = false })
 	local Stats = Thread:Value({ Ids = 0, Instances = 0, Scripts = 0 })
 	local Progress = Thread:Value(0)
@@ -337,6 +338,29 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		}
 	end
 
+	local ReviewRow = Body.Sources.Review
+	Thread:Configure(ReviewRow.Label) { TextColor3 = Color("Text") }
+	Thread:Configure(ReviewRow.Track) {
+		BackgroundColor3 = Thread:Do(function(Grab)
+			local Colors = Grab(Palette)
+			return if Grab(ReviewFirst) then Colors.Accent else Colors.Line
+		end),
+		Activated = function()
+			local Next = not ReviewFirst:Get()
+			ReviewFirst:Set(Next)
+			Plugin:SetSetting("ReviewFirst", Next)
+		end,
+	}
+	Thread:Configure(ReviewRow.Track.Knob) {
+		BackgroundColor3 = Thread:Do(function(Grab)
+			local Colors = Grab(Palette)
+			return if Grab(ReviewFirst) then Colors.AccentInk else Colors.Surface
+		end),
+		Position = Thread:Animation(Derived(function(Grab)
+			return if Grab(ReviewFirst) then UDim2.new(1, -16, 0.5, 0) else UDim2.new(0, 2, 0.5, 0)
+		end), Snap),
+	}
+
 	local PlacesFrame = Body.Places
 	local Input = PlacesFrame.Input
 	Thread:Configure(PlacesFrame.Caption) { TextColor3 = Color("Faint") }
@@ -558,13 +582,35 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end
 
 		local Choice = {}
+		local Chosen = {}
+		local Skipped = 0
 		for _, Item in ItemsOrReason do
 			Choice[Item.Id] = Wanted[Item.Status] == true
+			if Choice[Item.Id] then
+				table.insert(Chosen, Item.Id)
+			else
+				Skipped += 1
+			end
 		end
 
 		Message:Set("")
-		Picked:Set(Choice)
-		Review:Set({ Found = Found, Kind = Kind, Items = ItemsOrReason, Stats = Result })
+		if ReviewFirst:Get() then
+			Picked:Set(Choice)
+			Review:Set({ Found = Found, Kind = Kind, Items = ItemsOrReason, Stats = Result })
+			return
+		end
+
+		if #Chosen == 0 then
+			Message:Set(`Nothing to reupload. All {Skipped} ids are yours, not {string.lower(Kind)}s, or broken.`)
+			return
+		end
+
+		LastPairs:Set({})
+		LastFound, LastKind = Found, Kind
+		Begin(Found, Chosen, Kind)
+		if Busy:Get() and Skipped > 0 then
+			Message:Set(`Sent {#Chosen} ids to Silk. Skipped {Skipped} that are yours, not {string.lower(Kind)}s, or broken.`)
+		end
 	end
 
 	local function Reupload(Roots : { Instance }, From : string)
