@@ -529,8 +529,12 @@ func (a *App) pump(run *pipeline.Run) {
 		select {
 		case e := <-run.Events:
 			logEvent(e)
+			if e.Run != nil {
+				setTaskbar(taskbarFor(*e.Run))
+			}
 			a.hub.publish(e.Kind, e)
 		case <-run.Done():
+			setTaskbar(barState{Mode: barNone})
 			for {
 				select {
 				case e := <-run.Events:
