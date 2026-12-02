@@ -121,8 +121,8 @@ function pluginStatus(a) {
 const kinds = ["Animation", "Sound", "Mesh", "Image"];
 const kindVar = { Animation: "--type-animation", Sound: "--type-sound", Mesh: "--type-mesh", Image: "--type-image" };
 const kindIcon = {
-  Animation: '<path d="M8 5.5v13l10.5-6.5z"/>',
-  Sound: '<path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  Animation: '<path d="M7.5 5.5v13L18 12z" transform="translate(-0.5 0)"/>',
+  Sound: '<g transform="translate(1 0)"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></g>',
   Mesh: '<path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>',
   Image: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m20.5 16-5-5-8 8"/>',
 };
