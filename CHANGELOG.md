@@ -1,3 +1,24 @@
+# 2.0.0
+
+A big rework of the app and the plugin.
+
+App
+- New dashboard: uploads per type, a 30 day chart, your sound quota with the reset date, recent runs and all time totals.
+- Warns you when you're close to the monthly sound cap.
+- Runs that got cut off can be resumed from the dashboard.
+- Closing the window during a run lets it finish first, then Silk quits.
+- Shows time left, and progress on the taskbar icon.
+- Failures say why in plain words, and when retrying won't help.
+- Search the log, expand history runs to see their ids, export and import id memory.
+- Settings moved to the gear next to your name.
+
+Plugin
+- Reupload everything does animations, sounds, meshes and images in one go.
+- Pick who the uploads go to: the place owner, you, or one of your groups.
+- Asks before a run would go over your sound uploads, and can upload just what fits.
+- Shows time left while reuploading.
+- Show swapped lists every instance that got a new id. Click one to select it.
+
 # 1.1.3
 
 - Updating no longer leaves the old window open. The same window reloads into the new version.

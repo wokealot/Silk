@@ -3,6 +3,7 @@ local HttpService = game:GetService("HttpService")
 export type Status = { Connected: boolean, Ready: boolean, Reason: string?, Problem: string?, User: string?, Version: string? }
 export type Progress = { Pairs: { { OldId: number, NewId: number } }, Total: number, Handled: number, Failed: number, FailedIds: { number }, State: string, Reason: string?, Done: boolean }
 export type CheckItem = { Id: number, Name: string, Status: string }
+export type Target = { Id: number, Name: string, IsGroup: boolean }
 
 local Link = {}
 Link.__index = Link
@@ -101,17 +102,30 @@ function Link.Start(self : Link, Body : { [string]: any }): (boolean, string)
 	return false, Report("POST", "/runs", Code, Data, Err)
 end
 
-function Link.Check(self : Link, Body : { [string]: any }): (boolean, any)
+function Link.Check(self : Link, Body : { [string]: any }): (boolean, any, number?)
 	local Ok, Code, Data, Err = self:Request("POST", "/check", Body)
 	if Ok and Data and Data.items then
 		local Items: { CheckItem } = {}
 		for _, Item in Data.items do
 			table.insert(Items, { Id = Item.id, Name = Item.name, Status = Item.status })
 		end
-		return true, Items
+		return true, Items, Data.quotaLeft
 	end
 
-	return false, Report("POST", "/check", Code, Data, Err)
+	return false, Report("POST", "/check", Code, Data, Err), nil
+end
+
+function Link.Targets(self : Link): (boolean, any)
+	local Ok, Code, Data, Err = self:Request("GET", "/targets")
+	if not Ok or not Data or not Data.user then
+		return false, Report("GET", "/targets", Code, Data, Err)
+	end
+
+	local Targets: { Target } = { { Id = Data.user.id, Name = Data.user.name, IsGroup = false } }
+	for _, Group in Data.groups or {} do
+		table.insert(Targets, { Id = Group.id, Name = Group.name, IsGroup = true })
+	end
+	return true, Targets
 end
 
 function Link.Follow(self : Link, RunId : string, OnProgress : (Progress) -> ())

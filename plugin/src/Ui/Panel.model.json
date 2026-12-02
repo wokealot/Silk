@@ -2521,7 +2521,7 @@
 							"Float32": 1
 						},
 						"LayoutOrder": {
-							"Int32": 7
+							"Int32": 8
 						}
 					},
 					"children": [
@@ -2688,7 +2688,7 @@
 							"Float32": 1
 						},
 						"LayoutOrder": {
-							"Int32": 8
+							"Int32": 10
 						}
 					},
 					"children": [
@@ -2945,7 +2945,7 @@
 							"Enum": 2
 						},
 						"LayoutOrder": {
-							"Int32": 9
+							"Int32": 11
 						}
 					}
 				},
@@ -2988,7 +2988,7 @@
 							"Bool": false
 						},
 						"LayoutOrder": {
-							"Int32": 10
+							"Int32": 12
 						},
 						"Visible": {
 							"Bool": false
@@ -3060,7 +3060,348 @@
 							"Bool": false
 						},
 						"LayoutOrder": {
-							"Int32": 11
+							"Int32": 13
+						},
+						"Visible": {
+							"Bool": false
+						}
+					},
+					"children": [
+						{
+							"name": "Corner",
+							"className": "UICorner",
+							"properties": {
+								"CornerRadius": {
+									"UDim": [
+										0,
+										8
+									]
+								}
+							}
+						},
+						{
+							"name": "Stroke",
+							"className": "UIStroke",
+							"properties": {
+								"ApplyStrokeMode": {
+									"Enum": 1
+								},
+								"Thickness": {
+									"Float32": 1
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "Target",
+					"className": "TextButton",
+					"properties": {
+						"Text": {
+							"String": ""
+						},
+						"Size": {
+							"UDim2": [
+								[
+									1,
+									0
+								],
+								[
+									0,
+									30
+								]
+							]
+						},
+						"BackgroundTransparency": {
+							"Float32": 0
+						},
+						"BorderSizePixel": {
+							"Int32": 0
+						},
+						"FontFace": {
+							"Font": {
+								"family": "rbxasset://fonts/families/BuilderSans.json",
+								"weight": "SemiBold",
+								"style": "Normal"
+							}
+						},
+						"TextSize": {
+							"Float32": 13
+						},
+						"AutoButtonColor": {
+							"Bool": false
+						},
+						"LayoutOrder": {
+							"Int32": 7
+						},
+						"Visible": {
+							"Bool": true
+						}
+					},
+					"children": [
+						{
+							"name": "Corner",
+							"className": "UICorner",
+							"properties": {
+								"CornerRadius": {
+									"UDim": [
+										0,
+										8
+									]
+								}
+							}
+						},
+						{
+							"name": "Stroke",
+							"className": "UIStroke",
+							"properties": {
+								"ApplyStrokeMode": {
+									"Enum": 1
+								},
+								"Thickness": {
+									"Float32": 1
+								}
+							}
+						},
+						{
+							"name": "Padding",
+							"className": "UIPadding",
+							"properties": {
+								"PaddingLeft": {
+									"UDim": [
+										0,
+										10
+									]
+								},
+								"PaddingRight": {
+									"UDim": [
+										0,
+										10
+									]
+								}
+							}
+						},
+						{
+							"name": "Label",
+							"className": "TextLabel",
+							"properties": {
+								"Text": {
+									"String": "Upload to"
+								},
+								"Size": {
+									"UDim2": [
+										[
+											0.4,
+											0
+										],
+										[
+											1,
+											0
+										]
+									]
+								},
+								"BackgroundTransparency": {
+									"Float32": 1
+								},
+								"BorderSizePixel": {
+									"Int32": 0
+								},
+								"FontFace": {
+									"Font": {
+										"family": "rbxasset://fonts/families/BuilderSans.json",
+										"weight": "Regular",
+										"style": "Normal"
+									}
+								},
+								"TextSize": {
+									"Float32": 12
+								},
+								"TextXAlignment": {
+									"Enum": 0
+								},
+								"TextYAlignment": {
+									"Enum": 1
+								}
+							}
+						},
+						{
+							"name": "Value",
+							"className": "TextLabel",
+							"properties": {
+								"Text": {
+									"String": "This place’s owner  ›"
+								},
+								"Size": {
+									"UDim2": [
+										[
+											0.6,
+											0
+										],
+										[
+											1,
+											0
+										]
+									]
+								},
+								"BackgroundTransparency": {
+									"Float32": 1
+								},
+								"BorderSizePixel": {
+									"Int32": 0
+								},
+								"FontFace": {
+									"Font": {
+										"family": "rbxasset://fonts/families/BuilderSans.json",
+										"weight": "SemiBold",
+										"style": "Normal"
+									}
+								},
+								"TextSize": {
+									"Float32": 12
+								},
+								"TextXAlignment": {
+									"Enum": 1
+								},
+								"TextYAlignment": {
+									"Enum": 1
+								},
+								"Position": {
+									"UDim2": [
+										[
+											1,
+											0
+										],
+										[
+											0,
+											0
+										]
+									]
+								},
+								"AnchorPoint": {
+									"Vector2": [
+										1,
+										0
+									]
+								},
+								"TextTruncate": {
+									"Enum": 1
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "Everything",
+					"className": "TextButton",
+					"properties": {
+						"Text": {
+							"String": "Reupload everything"
+						},
+						"Size": {
+							"UDim2": [
+								[
+									1,
+									0
+								],
+								[
+									0,
+									30
+								]
+							]
+						},
+						"BackgroundTransparency": {
+							"Float32": 0
+						},
+						"BorderSizePixel": {
+							"Int32": 0
+						},
+						"FontFace": {
+							"Font": {
+								"family": "rbxasset://fonts/families/BuilderSans.json",
+								"weight": "SemiBold",
+								"style": "Normal"
+							}
+						},
+						"TextSize": {
+							"Float32": 13
+						},
+						"AutoButtonColor": {
+							"Bool": false
+						},
+						"LayoutOrder": {
+							"Int32": 9
+						},
+						"Visible": {
+							"Bool": true
+						}
+					},
+					"children": [
+						{
+							"name": "Corner",
+							"className": "UICorner",
+							"properties": {
+								"CornerRadius": {
+									"UDim": [
+										0,
+										8
+									]
+								}
+							}
+						},
+						{
+							"name": "Stroke",
+							"className": "UIStroke",
+							"properties": {
+								"ApplyStrokeMode": {
+									"Enum": 1
+								},
+								"Thickness": {
+									"Float32": 1
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "Swapped",
+					"className": "TextButton",
+					"properties": {
+						"Text": {
+							"String": "Show swapped"
+						},
+						"Size": {
+							"UDim2": [
+								[
+									1,
+									0
+								],
+								[
+									0,
+									30
+								]
+							]
+						},
+						"BackgroundTransparency": {
+							"Float32": 0
+						},
+						"BorderSizePixel": {
+							"Int32": 0
+						},
+						"FontFace": {
+							"Font": {
+								"family": "rbxasset://fonts/families/BuilderSans.json",
+								"weight": "SemiBold",
+								"style": "Normal"
+							}
+						},
+						"TextSize": {
+							"Float32": 13
+						},
+						"AutoButtonColor": {
+							"Bool": false
+						},
+						"LayoutOrder": {
+							"Int32": 14
 						},
 						"Visible": {
 							"Bool": false
@@ -3157,7 +3498,7 @@
 					"className": "TextButton",
 					"properties": {
 						"Text": {
-							"String": "\u2039  Back"
+							"String": "‹  Back"
 						},
 						"Size": {
 							"UDim2": [
@@ -3672,7 +4013,7 @@
 							"className": "TextButton",
 							"properties": {
 								"Text": {
-									"String": "\u00d7"
+									"String": "×"
 								},
 								"Size": {
 									"UDim2": [
@@ -3839,7 +4180,7 @@
 									"className": "TextLabel",
 									"properties": {
 										"Text": {
-											"String": "\u2713"
+											"String": "✓"
 										},
 										"Size": {
 											"UDim2": [

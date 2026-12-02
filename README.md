@@ -20,10 +20,12 @@ That's it. Silk uploads everything and swaps the new ids into your place as they
 
 ## Features
 
-- Animations, sounds, meshes and images
+- Animations, sounds, meshes and images, or all of them at once
 - Choose which image kinds to grab (decals, UI, particles, mesh textures, skies)
 - Skips assets you already own
 - Uploads to you or your group with one API key
+- Dashboard with your monthly sound quota, so you know before you hit the cap
+- Resume runs that got cut off
 - Retry failed uploads, or undo a whole run
 - History with search and export
 - Updates itself

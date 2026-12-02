@@ -25,6 +25,9 @@ local Tags = {
 	wrongType = "Wrong type",
 }
 local Wanted = { upload = true, reuploaded = true }
+local Words = { Animation = "animations", Sound = "sounds", Mesh = "meshes", Image = "images" }
+local Titles = { Review = "Review", Targets = "Upload to", Quota = "Not enough sound uploads", Swapped = "Swapped" }
+local MaxRows = 300
 
 local ImageKinds = {
 	{ Name = "Decals", Classes = { "Decal", "Texture" } },
@@ -70,6 +73,32 @@ local function Owner(): (number, boolean)
 	return Info.Creator.CreatorTargetId, Info.Creator.CreatorType == "Group"
 end
 
+local function TimeLeft(Samples : { { number } }, Handled : number, Total : number): string?
+	local Now = os.clock()
+	while #Samples > 1 and Now - Samples[1][1] > 120 do
+		table.remove(Samples, 1)
+	end
+	table.insert(Samples, { Now, Handled })
+
+	local First = Samples[1]
+	local Elapsed = Now - First[1]
+	if Handled < 5 or Elapsed < 3 or Handled <= First[2] then
+		return nil
+	end
+
+	local Seconds = (Total - Handled) * Elapsed / (Handled - First[2])
+	if Seconds < 60 then
+		return "under a minute left"
+	end
+
+	local Minutes = math.round(Seconds / 60)
+	if Minutes < 60 then
+		return `about {Minutes} min left`
+	end
+
+	return `about {Minutes // 60}h {Minutes % 60}m left`
+end
+
 local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any, Cleaner : any, Version : string)
 	local Root = script.Panel:Clone()
 	local Body = Root.Body
@@ -93,11 +122,24 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local Message = Thread:Value("")
 	local Busy = Thread:Value(false)
 	local HoverAll = Thread:Value(false)
-	local Review = Thread:Value(nil)
+	local Overlay = Thread:Value(nil)
 	local Picked = Thread:Value({})
+	local Swapped = Thread:Value({})
+	local Chain = Thread:Value("")
+	local TargetKey = `Target{game.PlaceId}`
+	local Target = Thread:Value(Setting(Plugin, TargetKey, nil))
 	local FailedIds = Thread:Value({})
 	local LastPairs = Thread:Value({})
 	local Phase = Thread:Value({ Step = "", From = "" })
+
+	local function Creator(): (number, boolean)
+		local Current = Target:Get()
+		if Current then
+			return Current.Id, Current.IsGroup
+		end
+
+		return Owner()
+	end
 
 	local Connection = Link.new(Setting(Plugin, "Port", 38073))
 	Cleaner:Add(Connection)
@@ -200,7 +242,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	}
 	Thread:Configure(Body) {
 		Visible = Thread:Do(function(Grab)
-			return Grab(Review) == nil
+			return Grab(Overlay) == nil
 		end),
 	}
 
@@ -243,7 +285,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return if Grab(AssetType) == Name then Colors.Text else Colors.Muted
 			end),
 			Activated = function()
-				if Busy:Get() or Review:Get() or AssetType:Get() == Name then
+				if Busy:Get() or Overlay:Get() or AssetType:Get() == Name then
 					return
 				end
 
@@ -459,20 +501,40 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	end
 
 	local Starting = false
+	local SwappedList: { Instance } = {}
+	local SwappedSeen: { [Instance]: boolean } = {}
 
-	local function Begin(Found : Scanner.Found, Ids : { number }, Kind : string)
+	local function ResetSwapped()
+		SwappedList, SwappedSeen = {}, {}
+		Swapped:Set({})
+	end
+
+	local function Track(Found : Scanner.Found, Pairs : { Swapper.Pair })
+		for _, Pair in Pairs do
+			for _, Item in Found[Pair.OldId] or {} do
+				if not SwappedSeen[Item] then
+					SwappedSeen[Item] = true
+					table.insert(SwappedList, Item)
+				end
+			end
+		end
+	end
+
+	local function Begin(Found : Scanner.Found, Ids : { number }, Kind : string, OnDone : ((number) -> ())?)
 		if Busy:Get() or Starting then
 			return
 		end
 
 		Starting = true
-		Phase:Set({ Step = "Starting", From = "All" })
+		local From = if Phase:Get().From ~= "" then Phase:Get().From else "All"
+		Phase:Set({ Step = "Starting", From = From })
 		ProgressLabel:Set("Starting")
-		local CreatorId, IsGroup = Owner()
+		local CreatorId, IsGroup = Creator()
 		if CreatorId == 0 then
 			Starting = false
 			Phase:Set({ Step = "", From = "" })
 			ProgressLabel:Set("Ready")
+			Chain:Set("")
 			Message:Set("Couldn't tell who owns this place. Try again in a moment.")
 			return
 		end
@@ -490,6 +552,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Phase:Set({ Step = "", From = "" })
 		if not Started then
 			ProgressLabel:Set("Ready")
+			Chain:Set("")
 			Message:Set(RunIdOrReason)
 			return
 		end
@@ -501,7 +564,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		ProgressNumbers:Set(`0 / {#Ids}`)
 		Message:Set(`Sent {#Ids} ids to Silk. New ids are swapped in as they finish.`)
 
-		local Swapped = 0
+		local Swaps = 0
+		local Samples = {}
 		Connection:Follow(RunIdOrReason, function(Update)
 			if #Update.Pairs > 0 then
 				local Kept = table.clone(LastPairs:Get())
@@ -509,48 +573,114 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				LastPairs:Set(Kept)
 
 				local Changed, Problems = Swapper.Swap(Found, Kind, Update.Pairs)
-				Swapped += Changed
+				Swaps += Changed
+				Track(Found, Update.Pairs)
 				for _, Problem in Problems do
 					warn(`Silk couldn't swap {Problem}`)
 				end
 			end
 
+			local Left = nil
 			if Update.Total > 0 then
 				Progress:Set(Update.Handled / Update.Total)
 				ProgressNumbers:Set(`{Update.Handled} / {Update.Total}`)
+				Left = TimeLeft(Samples, Update.Handled, Update.Total)
 			end
-			ProgressLabel:Set(if Update.State == "Paused" then `Paused: {Update.Reason or "check Silk"}` else "Reuploading")
+
+			local Doing = if Chain:Get() ~= "" then `Reuploading {Chain:Get()}` else "Reuploading"
+			ProgressLabel:Set(if Update.State == "Paused" then `Paused: {Update.Reason or "check Silk"}` elseif Left then `{Doing}, {Left}` else Doing)
 
 			if not Update.Done then
 				return
 			end
 
 			Busy:Set(false)
+			Swapped:Set(table.clone(SwappedList))
 			Rescan()
 			if Update.State == "Lost" then
+				Chain:Set("")
 				ProgressLabel:Set("Stopped")
-				Message:Set(`Lost track of this run: {Update.Reason}. Swapped {Swapped} instances before that.`)
+				Message:Set(`Lost track of this run: {Update.Reason}. Swapped {Swaps} instances before that.`)
 				return
 			end
 
 			FailedIds:Set(Update.FailedIds)
 			ProgressLabel:Set(if Update.State == "Cancelled" then "Cancelled" else "Done")
 			Message:Set(if Update.Failed > 0
-				then `Updated {Swapped} instances. {Update.Failed} failed, Silk shows why.`
-				else `Updated {Swapped} instances.`)
+				then `Updated {Swaps} instances. {Update.Failed} failed, Silk shows why.`
+				else `Updated {Swaps} instances.`)
+
+			if Update.State == "Cancelled" then
+				Chain:Set("")
+				return
+			end
+
+			if OnDone then
+				OnDone(Swaps)
+			end
 		end)
 	end
 
 	local LastFound: Scanner.Found = {}
 	local LastKind = "Animation"
 
-	local function Prepare(Roots : { Instance })
+	type Plan = { Found: Scanner.Found, Kind: string, Ids: { number }, Statuses: { [number]: string }, QuotaLeft: number?, Skipped: number }
+
+	local function Send(Current : Plan, Ids : { number }, OnDone : ((number) -> ())?)
+		if #Ids == 0 then
+			if OnDone then
+				OnDone(0)
+			end
+			return
+		end
+
+		LastPairs:Set({})
+		LastFound, LastKind = Current.Found, Current.Kind
+		Begin(Current.Found, Ids, Current.Kind, OnDone)
+		if Busy:Get() and Current.Skipped > 0 then
+			Message:Set(`Sent {#Ids} ids to Silk. Skipped {Current.Skipped} that are yours, not {Words[Current.Kind]}, or broken.`)
+		end
+	end
+
+	local function NewIds(Current : Plan): number
+		local Count = 0
+		for _, Id in Current.Ids do
+			Count += if Current.Statuses[Id] == "upload" then 1 else 0
+		end
+		return Count
+	end
+
+	local function Trim(Current : Plan): { number }
+		local Kept = {}
+		local Room = Current.QuotaLeft or 0
+		for _, Id in Current.Ids do
+			if Current.Statuses[Id] ~= "upload" then
+				table.insert(Kept, Id)
+			elseif Room > 0 then
+				Room -= 1
+				table.insert(Kept, Id)
+			end
+		end
+		return Kept
+	end
+
+	local function Launch(Current : Plan, OnDone : ((number) -> ())?)
+		local New = NewIds(Current)
+		if Current.Kind == "Sound" and Current.QuotaLeft and New > Current.QuotaLeft then
+			Overlay:Set({ Mode = "Quota", Plan = Current, New = New, OnDone = OnDone })
+			return
+		end
+
+		Send(Current, Current.Ids, OnDone)
+	end
+
+	local function Prepare(Roots : { Instance }, Kind : string, OnDone : ((number) -> ())?)
 		if game.PlaceId == 0 then
+			Chain:Set("")
 			Message:Set("Publish this place first. Silk needs to know who owns it.")
 			return
 		end
 
-		local Kind = AssetType:Get()
 		local Found, Result = Scanner.Scan(Kind, Roots, Sources:Get(), Classes(Kind))
 		local Ids = {}
 		for Id in Found do
@@ -558,17 +688,24 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end
 
 		if #Ids == 0 then
+			if OnDone then
+				OnDone(0)
+				return
+			end
+
 			Message:Set(`No {string.lower(Kind)} ids found.`)
 			return
 		end
 
-		local CreatorId, IsGroup = Owner()
-		Stats:Set(Result)
+		local CreatorId, IsGroup = Creator()
+		if Kind == AssetType:Get() then
+			Stats:Set(Result)
+		end
 		Phase:Set({ Step = "Checking", From = Phase:Get().From })
-		ProgressLabel:Set("Checking with Silk")
+		ProgressLabel:Set(`Checking {#Ids} {Words[Kind]}`)
 		Message:Set(`Checking {#Ids} ids with Silk…`)
 
-		local Ok, ItemsOrReason = Connection:Check({
+		local Ok, ItemsOrReason, QuotaLeft = Connection:Check({
 			assetType = Kind,
 			ids = Ids,
 			placeId = game.PlaceId,
@@ -577,14 +714,17 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			pluginVersion = Version,
 		})
 		if not Ok then
+			Chain:Set("")
 			Message:Set(ItemsOrReason)
 			return
 		end
 
 		local Choice = {}
 		local Chosen = {}
+		local Statuses = {}
 		local Skipped = 0
 		for _, Item in ItemsOrReason do
+			Statuses[Item.Id] = Item.Status
 			Choice[Item.Id] = Wanted[Item.Status] == true
 			if Choice[Item.Id] then
 				table.insert(Chosen, Item.Id)
@@ -594,42 +734,119 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end
 
 		Message:Set("")
-		if ReviewFirst:Get() then
+		if ReviewFirst:Get() and not OnDone then
 			Picked:Set(Choice)
-			Review:Set({ Found = Found, Kind = Kind, Items = ItemsOrReason, Stats = Result })
+			Overlay:Set({ Mode = "Review", Found = Found, Kind = Kind, Items = ItemsOrReason, Stats = Result, Statuses = Statuses, QuotaLeft = QuotaLeft })
 			return
 		end
 
-		if #Chosen == 0 then
-			Message:Set(`Nothing to reupload. All {Skipped} ids are yours, not {string.lower(Kind)}s, or broken.`)
+		if #Chosen == 0 and not OnDone then
+			Message:Set(`Nothing to reupload. All {Skipped} ids are yours, not {Words[Kind]}, or broken.`)
 			return
 		end
 
-		LastPairs:Set({})
-		LastFound, LastKind = Found, Kind
-		Begin(Found, Chosen, Kind)
-		if Busy:Get() and Skipped > 0 then
-			Message:Set(`Sent {#Chosen} ids to Silk. Skipped {Skipped} that are yours, not {string.lower(Kind)}s, or broken.`)
-		end
+		Launch({ Found = Found, Kind = Kind, Ids = Chosen, Statuses = Statuses, QuotaLeft = QuotaLeft, Skipped = Skipped }, OnDone)
 	end
 
-	local function Reupload(Roots : { Instance }, From : string)
-		if Busy:Get() or Starting or Review:Get() or Phase:Get().Step ~= "" then
-			return
-		end
+	local function Idle(): boolean
+		return not Busy:Get() and not Starting and Overlay:Get() == nil and Phase:Get().Step == ""
+	end
 
-		Phase:Set({ Step = "Scanning", From = From })
-		ProgressLabel:Set("Scanning")
-		local Ok, Err = pcall(Prepare, Roots)
+	local function Settle()
 		Phase:Set({ Step = "", From = "" })
 		if not Busy:Get() then
 			ProgressLabel:Set("Ready")
 		end
+	end
+
+	local function Reupload(Roots : { Instance }, From : string)
+		if not Idle() then
+			return
+		end
+
+		ResetSwapped()
+		Phase:Set({ Step = "Scanning", From = From })
+		ProgressLabel:Set("Scanning")
+		local Ok, Err = pcall(Prepare, Roots, AssetType:Get())
+		Settle()
 
 		if not Ok then
 			warn(`[Silk] Reupload failed: {Err}`)
 			Message:Set(`Something went wrong: {Err}`)
 		end
+	end
+
+	local function Everything()
+		if not Idle() then
+			return
+		end
+
+		ResetSwapped()
+		local Totals = {}
+
+		local function Step(Index : number)
+			local Kind = AssetTypes[Index]
+			if not Kind then
+				Chain:Set("")
+				local Parts = {}
+				local Sum = 0
+				for _, Name in AssetTypes do
+					local Count = Totals[Name] or 0
+					if Count > 0 then
+						Sum += Count
+						table.insert(Parts, `{Words[Name]} {Count}`)
+					end
+				end
+				Phase:Set({ Step = "", From = "" })
+				ProgressLabel:Set("Done")
+				Message:Set(if Sum == 0 then "Nothing new to reupload in this place." else `Finished everything. Updated {Sum} instances ({table.concat(Parts, ", ")}).`)
+				return
+			end
+
+			Chain:Set(Words[Kind])
+			Phase:Set({ Step = `Scanning {Words[Kind]}`, From = "Everything" })
+			ProgressLabel:Set(`Scanning {Words[Kind]}`)
+			local Ok, Err = pcall(Prepare, PlaceRoots(), Kind, function(Count : number)
+				Totals[Kind] = Count
+				Step(Index + 1)
+			end)
+
+			if Phase:Get().From == "Everything" and not Busy:Get() then
+				Settle()
+			end
+
+			if not Ok then
+				Chain:Set("")
+				warn(`[Silk] Reupload everything failed: {Err}`)
+				Message:Set(`Something went wrong: {Err}`)
+			end
+		end
+
+		Step(1)
+	end
+
+	local function SetTarget(Choice : Link.Target?)
+		local Saved = if Choice then { Id = Choice.Id, Name = Choice.Name, IsGroup = Choice.IsGroup } else nil
+		Target:Set(Saved)
+		Plugin:SetSetting(TargetKey, Saved)
+		Overlay:Set(nil)
+		Message:Set(if Saved then `New uploads go to {Saved.Name}.` else "New uploads go to whoever owns this place.")
+	end
+
+	local function OpenTargets()
+		if not Idle() then
+			return
+		end
+
+		Message:Set("Loading your groups…")
+		local Ok, Result = Connection:Targets()
+		if not Ok then
+			Message:Set(Result)
+			return
+		end
+
+		Message:Set("")
+		Overlay:Set({ Mode = "Targets", Targets = Result })
 	end
 
 	local function PickedIds(): { number }
@@ -650,28 +867,68 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Picked:Set(Next)
 	end
 
+	local function Mode(Grab : (any) -> any): string?
+		local Current = Grab(Overlay)
+		return Current and Current.Mode
+	end
+
 	Thread:Configure(Preview) {
 		BackgroundColor3 = Color("Base"),
 		Visible = Thread:Do(function(Grab)
-			return Grab(Review) ~= nil
+			return Grab(Overlay) ~= nil
 		end),
 	}
 	Thread:Configure(Preview.Back) {
 		TextColor3 = Color("Muted"),
+		Text = Thread:Do(function(Grab)
+			return if Mode(Grab) == "Quota" then "‹  Cancel" else "‹  Back"
+		end),
 		Activated = function()
-			Review:Set(nil)
+			local Current = Overlay:Get()
+			Overlay:Set(nil)
+			if Current and Current.Mode == "Quota" then
+				Chain:Set("")
+				Message:Set("Cancelled. No sounds were uploaded.")
+			end
 		end,
 	}
-	Thread:Configure(Preview.Title) { TextColor3 = Color("Text") }
+	Thread:Configure(Preview.Title) {
+		TextColor3 = Color("Text"),
+		Text = Thread:Do(function(Grab)
+			return Titles[Mode(Grab) or "Review"]
+		end),
+	}
 	Thread:Configure(Preview.Summary) {
 		TextColor3 = Color("Muted"),
 		Text = Thread:Do(function(Grab)
-			local Current = Grab(Review)
+			local Current = Grab(Overlay)
 			if not Current then
 				return ""
 			end
 
-			return `{#Current.Items} ids in {Current.Stats.Instances} instances. Ids you own, or that aren't {string.lower(Current.Kind)}s, start unchecked.`
+			if Current.Mode == "Targets" then
+				return "Pick who owns the new uploads. Silk remembers this for this place."
+			end
+
+			if Current.Mode == "Quota" then
+				local Left = Current.Plan.QuotaLeft
+				if Left == 0 then
+					return `This run has {Current.New} new sounds but you're out of sound uploads this month.`
+				end
+				return `This run has {Current.New} new sounds but you have {Left} uploads left this month. Silk can upload the first {Left}.`
+			end
+
+			if Current.Mode == "Swapped" then
+				local Shown = if #Current.Items > MaxRows then ` Showing the first {MaxRows}.` else ""
+				return `{#Current.Items} instances got new ids. Click one to select it.{Shown}`
+			end
+
+			return `{#Current.Items} ids in {Current.Stats.Instances} instances. Ids you own, or that aren't {Words[Current.Kind]}, start unchecked.`
+		end),
+	}
+	Thread:Configure(Preview.Tools) {
+		Visible = Thread:Do(function(Grab)
+			return Mode(Grab) == "Review"
 		end),
 	}
 	Thread:Configure(Preview.Tools.All) {
@@ -689,7 +946,24 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	Thread:Configure(Preview.Go) {
 		BackgroundColor3 = Color("Accent"),
 		TextColor3 = Color("AccentInk"),
+		Visible = Thread:Do(function(Grab)
+			return Mode(Grab) ~= "Targets"
+		end),
 		Text = Thread:Do(function(Grab)
+			local Current = Grab(Overlay)
+			if not Current then
+				return ""
+			end
+
+			if Current.Mode == "Quota" then
+				local Count = #Trim(Current.Plan)
+				return if Count == 0 then "Nothing to upload" else `Upload {Count}`
+			end
+
+			if Current.Mode == "Swapped" then
+				return "Select all"
+			end
+
 			local Count = 0
 			for _, On in Grab(Picked) do
 				Count += if On then 1 else 0
@@ -697,45 +971,127 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			return if Count == 0 then "Nothing selected" else `Reupload {Count}`
 		end),
 		Activated = function()
-			local Current = Review:Get()
-			local Ids = PickedIds()
-			if not Current or #Ids == 0 then
+			local Current = Overlay:Get()
+			if not Current then
 				return
 			end
 
-			Review:Set(nil)
-			LastPairs:Set({})
-			LastFound, LastKind = Current.Found, Current.Kind
-			Begin(Current.Found, Ids, Current.Kind)
+			if Current.Mode == "Swapped" then
+				Selection:Set(Current.Items)
+				return
+			end
+
+			if Current.Mode == "Quota" then
+				local Ids = Trim(Current.Plan)
+				if #Ids == 0 then
+					return
+				end
+
+				Overlay:Set(nil)
+				Send(Current.Plan, Ids, Current.OnDone)
+				return
+			end
+
+			local Ids = PickedIds()
+			if #Ids == 0 then
+				return
+			end
+
+			Overlay:Set(nil)
+			ResetSwapped()
+			Launch({ Found = Current.Found, Kind = Current.Kind, Ids = Ids, Statuses = Current.Statuses, QuotaLeft = Current.QuotaLeft, Skipped = 0 })
 		end,
 	}
 
+	local function Rows(Current : any): { any }
+		local List = {}
+		if Current.Mode == "Review" then
+			for _, Item in Current.Items do
+				table.insert(List, {
+					Label = if Item.Name ~= "" then Item.Name else "Unknown",
+					Sub = tostring(Item.Id),
+					Tag = Tags[Item.Status] or Item.Status,
+					Strong = Wanted[Item.Status] == true,
+					On = function(Get)
+						return Get(Picked)[Item.Id] == true
+					end,
+					Activate = function()
+						local Next = table.clone(Picked:Get())
+						Next[Item.Id] = not Next[Item.Id]
+						Picked:Set(Next)
+					end,
+				})
+			end
+		elseif Current.Mode == "Targets" then
+			table.insert(List, {
+				Label = "This place's owner",
+				Sub = "Default",
+				Tag = "",
+				Strong = true,
+				On = function(Get)
+					return Get(Target) == nil
+				end,
+				Activate = function()
+					SetTarget(nil)
+				end,
+			})
+			for Index, Choice in Current.Targets do
+				table.insert(List, {
+					Label = Choice.Name,
+					Sub = if Choice.IsGroup then `Group {Choice.Id}` else `User {Choice.Id}`,
+					Tag = if Index == 1 then "You" else "Group",
+					Strong = true,
+					On = function(Get)
+						local Saved = Get(Target)
+						return Saved ~= nil and Saved.Id == Choice.Id and Saved.IsGroup == Choice.IsGroup
+					end,
+					Activate = function()
+						SetTarget(Choice)
+					end,
+				})
+			end
+		elseif Current.Mode == "Swapped" then
+			for Index, Item in Current.Items do
+				if Index > MaxRows then
+					break
+				end
+
+				table.insert(List, {
+					Label = Item.Name,
+					Sub = Item:GetFullName(),
+					Tag = Item.ClassName,
+					Strong = true,
+					Activate = function()
+						Selection:Set({ Item })
+					end,
+				})
+			end
+		end
+		return List
+	end
+
 	local PreviewThread = Thread:Extend()
 	Thread:Reactive(function(Grab)
-		local Current = Grab(Review)
+		local Current = Grab(Overlay)
 		PreviewThread:Destroy()
 		PreviewThread = Thread:Extend()
 		if not Current then
 			return
 		end
 
-		for Index, Item in Current.Items do
+		for Index, Item in Rows(Current) do
 			local Row = PreviewTemplate:Clone()
 			Row.LayoutOrder = Index
 			PreviewThread:Add(Row)
 
 			local function On(Get)
-				return Get(Picked)[Item.Id] == true
+				return if Item.On then Item.On(Get) else true
 			end
+			local Inset = if Item.On then 26 else 2
 
-			PreviewThread:Configure(Row) {
-				Activated = function()
-					local Next = table.clone(Picked:Get())
-					Next[Item.Id] = not Next[Item.Id]
-					Picked:Set(Next)
-				end,
-			}
+			PreviewThread:Configure(Row) { Activated = Item.Activate }
 			PreviewThread:Configure(Row.Check) {
+				Visible = Item.On ~= nil,
 				BackgroundColor3 = PreviewThread:Do(function(Get)
 					local Colors = Get(Palette)
 					return if On(Get) then Colors.Accent else Colors.Surface
@@ -747,16 +1103,21 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				Visible = PreviewThread:Do(On),
 			}
 			PreviewThread:Configure(Row.Label) {
-				Text = if Item.Name ~= "" then Item.Name else "Unknown",
+				Text = Item.Label,
+				Position = UDim2.new(0, Inset, 0, 1),
 				TextColor3 = PreviewThread:Do(function(Get)
 					local Colors = Get(Palette)
 					return if On(Get) then Colors.Text else Colors.Faint
 				end),
 			}
-			PreviewThread:Configure(Row.Id) { Text = tostring(Item.Id), TextColor3 = Color("Faint", PreviewThread) }
+			PreviewThread:Configure(Row.Id) {
+				Text = Item.Sub,
+				Position = UDim2.new(0, Inset, 0, 16),
+				TextColor3 = Color("Faint", PreviewThread),
+			}
 			PreviewThread:Configure(Row.Tag) {
-				Text = Tags[Item.Status] or Item.Status,
-				TextColor3 = Color(if Wanted[Item.Status] then "Text" else "Muted", PreviewThread),
+				Text = Item.Tag,
+				TextColor3 = Color(if Item.Strong then "Text" else "Muted", PreviewThread),
 			}
 			Pointer(Row, PreviewThread)
 			Row.Parent = Preview.List
@@ -778,6 +1139,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return
 			end
 
+			ResetSwapped()
 			Begin(LastFound, Ids, LastKind)
 		end,
 	}
@@ -803,6 +1165,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end
 
 		FailedIds:Set({})
+		ResetSwapped()
 		Rescan()
 		Message:Set(`Put the old ids back on {Changed} instances.`)
 	end
@@ -816,6 +1179,60 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Activated = Undo,
 	}
 	Thread:Configure(Body.Undo.Stroke) { Color = Color("Line") }
+
+	Thread:Configure(Body.Swapped) {
+		BackgroundColor3 = Color("Base"),
+		TextColor3 = Color("Text"),
+		Visible = Thread:Do(function(Grab)
+			return not Grab(Busy) and Grab(Phase).Step == "" and #Grab(Swapped) > 0
+		end),
+		Text = Thread:Do(function(Grab)
+			return `Show {#Grab(Swapped)} swapped`
+		end),
+		Activated = function()
+			local Alive = {}
+			for _, Item in Swapped:Get() do
+				if Item.Parent then
+					table.insert(Alive, Item)
+				end
+			end
+			if #Alive == 0 or not Idle() then
+				return
+			end
+
+			Overlay:Set({ Mode = "Swapped", Items = Alive })
+		end,
+	}
+	Thread:Configure(Body.Swapped.Stroke) { Color = Color("Line") }
+
+	local TargetRow = Body.Target
+	Thread:Configure(TargetRow) { BackgroundColor3 = Color("Surface"), Activated = OpenTargets }
+	Thread:Configure(TargetRow.Stroke) { Color = Color("Line") }
+	Thread:Configure(TargetRow.Label) { TextColor3 = Color("Muted") }
+	Thread:Configure(TargetRow.Value) {
+		TextColor3 = Color("Text"),
+		Text = Thread:Do(function(Grab)
+			local Saved = Grab(Target)
+			return `{if Saved then Saved.Name else "This place's owner"}  ›`
+		end),
+	}
+
+	Thread:Configure(Body.Everything) {
+		BackgroundColor3 = Color("Base"),
+		TextColor3 = Color("Text"),
+		Text = Thread:Do(function(Grab)
+			local Current = Grab(Phase)
+			if Current.From == "Everything" then
+				return `{Current.Step}…`
+			end
+			if Grab(Busy) and Grab(Chain) ~= "" then
+				return `Reuploading {Grab(Chain)}…`
+			end
+			return "Reupload everything"
+		end),
+		Activated = Everything,
+	}
+	Thread:Configure(Body.Everything.Stroke) { Color = Color("Line") }
 
 	local Actions = Body.Actions
 	Thread:Configure(Actions.All) {
