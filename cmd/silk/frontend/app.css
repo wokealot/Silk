@@ -508,3 +508,7 @@ body.restarting:not([data-restart])::after { content: "Updating Silk…"; }
 .share-legend li { display: flex; align-items: center; gap: 6px; }
 .share-legend b { margin-left: auto; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .share span { transition: none; } }
+
+body { -webkit-user-select: none; user-select: none; cursor: default; }
+input, textarea, .log, pre, code, #data-dir, #fail-list, #flight, .run-match, .run-fails, .who-text { -webkit-user-select: text; user-select: text; }
+a, button, label, [role="button"] { cursor: pointer; }
