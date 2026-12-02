@@ -66,6 +66,9 @@
 				},
 				"ScrollBarImageTransparency": {
 					"Float32": 0.5
+				},
+				"VerticalScrollBarInset": {
+					"Enum": 2
 				}
 			},
 			"children": [
@@ -3279,7 +3282,7 @@
 							"Int32": 0
 						},
 						"ScrollBarThickness": {
-							"Int32": 3
+							"Int32": 4
 						},
 						"CanvasSize": {
 							"UDim2": [
@@ -3297,6 +3300,9 @@
 							"Enum": 2
 						},
 						"ScrollingDirection": {
+							"Enum": 2
+						},
+						"VerticalScrollBarInset": {
 							"Enum": 2
 						}
 					},
@@ -3684,7 +3690,7 @@
 									"UDim2": [
 										[
 											1,
-											-130
+											-124
 										],
 										[
 											0,
@@ -3742,7 +3748,7 @@
 									"UDim2": [
 										[
 											1,
-											-130
+											-124
 										],
 										[
 											0,
@@ -3797,7 +3803,7 @@
 									"UDim2": [
 										[
 											0,
-											100
+											84
 										],
 										[
 											1,
@@ -3831,7 +3837,7 @@
 									"UDim2": [
 										[
 											1,
-											0
+											-8
 										],
 										[
 											0,
