@@ -103,13 +103,23 @@ func TestMaskKey(t *testing.T) {
 
 func TestInstallPlugin(t *testing.T) {
 	dir := t.TempDir() + "/Roblox/Plugins"
-	if pluginInstalled(dir) {
+	if pluginInstalled(dir, pluginFile) {
 		t.Fatal("installed before install")
 	}
-	if err := installPlugin(dir); err != nil {
+	if err := installPlugin(dir, pluginFile); err != nil {
 		t.Fatal(err)
 	}
-	if !pluginInstalled(dir) {
+	if !pluginInstalled(dir, pluginFile) {
 		t.Fatal("not installed")
+	}
+}
+
+func TestPluginWithIcon(t *testing.T) {
+	b := string(pluginWithIcon(123456789))
+	if !strings.Contains(b, `"rbxassetid://123456789"`) || strings.Contains(b, `"rbxassetid://0"`) {
+		t.Fatal("icon id not written")
+	}
+	if string(pluginWithIcon(0)) != string(pluginFile) {
+		t.Fatal("zero icon changed the plugin")
 	}
 }

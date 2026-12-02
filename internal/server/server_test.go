@@ -72,7 +72,7 @@ func (f *fake) GetOperation(ctx context.Context, key, path string) (roblox.Opera
 	return roblox.Operation{Done: true, AssetID: 1}, nil
 }
 
-func setup(t *testing.T, f *fake, settings store.Settings) (*Server, *httptest.Server) {
+func setup(t *testing.T, f pipeline.API, settings store.Settings) (*Server, *httptest.Server) {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -225,4 +225,46 @@ func TestPluginSeen(t *testing.T) {
 	if !s.PluginSeen() {
 		t.Fatal("not seen after /status")
 	}
+}
+
+func TestCheckRoute(t *testing.T) {
+	_, srv := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "uk"})
+	b, _ := json.Marshal(map[string]any{"assetType": "Animation", "ids": []int64{11000000005, 5}, "creatorId": 456, "isGroup": true})
+	resp, err := http.Post(srv.URL+"/check", "application/json", bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Items []pipeline.CheckItem `json:"items"`
+	}
+	json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode != 200 || len(out.Items) != 2 || out.Items[0].Status != "upload" || out.Items[1].Status != "notAsset" {
+		t.Fatalf("code %d %+v", resp.StatusCode, out)
+	}
+}
+
+func TestResultsIncludeFailedIDs(t *testing.T) {
+	_, srv := setup(t, &failing{}, store.Settings{Cookie: "c", UserKey: "uk"})
+	_, out := post(t, srv, runBody(11000000007))
+	id := out["id"].(string)
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		res := results(t, srv, id, 0)
+		if res["done"] == true {
+			if ids := res["failedIds"].([]any); len(ids) != 1 {
+				t.Fatalf("res %v", res)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("never done")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+type failing struct{ fake }
+
+func (f *failing) CreateAsset(ctx context.Context, key string, r roblox.CreateRequest) (roblox.Operation, error) {
+	return roblox.Operation{}, fmt.Errorf("boom")
 }

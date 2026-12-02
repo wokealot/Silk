@@ -2,6 +2,8 @@ package pipeline
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +23,7 @@ type fakeAPI struct {
 	locates   [][]int64
 	creates   []roblox.CreateRequest
 	nextAsset int64
+	files     map[string][]byte
 }
 
 func newFake() *fakeAPI {
@@ -70,6 +73,9 @@ func (f *fakeAPI) CreatorPlaces(ctx context.Context, t string, id int64) ([]int6
 }
 
 func (f *fakeAPI) Download(ctx context.Context, url string) ([]byte, error) {
+	if b, ok := f.files[url]; ok {
+		return b, nil
+	}
 	return []byte("data"), nil
 }
 
@@ -456,5 +462,125 @@ func TestLogEventsCarryItem(t *testing.T) {
 		default:
 			t.Fatal("no log event with item")
 		}
+	}
+}
+
+const pngBytes = "\x89PNG\r\n\x1a\n...."
+
+func decalXML(imageID int64) []byte {
+	return []byte(fmt.Sprintf(`<roblox><Item class="Decal"><Properties><Content name="Texture"><url>http://www.roblox.com/asset/?id=%d</url></Content></Properties></Item></roblox>`, imageID))
+}
+
+func imageFake() *fakeAPI {
+	f := newFake()
+	f.files = map[string][]byte{}
+	f.locate = func(ids []int64, place int64) ([]roblox.Location, error) {
+		out := make([]roblox.Location, len(ids))
+		for i, id := range ids {
+			out[i] = roblox.Location{AssetID: id, URL: fmt.Sprintf("https://cdn/%d", id)}
+		}
+		return out, nil
+	}
+	return f
+}
+
+func TestImageUploadSwapsImageID(t *testing.T) {
+	f := imageFake()
+	f.info[300000000001] = roblox.AssetInfo{ID: 300000000001, Name: "Logo", TypeID: 1, CreatorType: "User", CreatorID: 77}
+	f.files["https://cdn/300000000001"] = []byte(pngBytes)
+	f.files["https://cdn/1001"] = decalXML(555000000001)
+	c := cfg(300000000001)
+	c.AssetType = "Image"
+	r := Start(context.Background(), f, openStore(t), c)
+	snap := wait(t, r)
+	pairs, _, _ := r.Results(0)
+	if snap.Done != 1 || len(pairs) != 1 || pairs[0].NewID != 555000000001 {
+		t.Fatalf("snap %+v pairs %v items %+v", snap, pairs, r.Items())
+	}
+	if f.creates[0].AssetType != "Decal" || f.creates[0].ContentType != "image/png" {
+		t.Fatalf("create %+v", f.creates[0])
+	}
+}
+
+func TestDecalSourceUsesItsImage(t *testing.T) {
+	f := imageFake()
+	f.info[300000000002] = roblox.AssetInfo{ID: 300000000002, Name: "Sign", TypeID: 13, CreatorType: "User", CreatorID: 77}
+	f.files["https://cdn/300000000002"] = decalXML(400000000002)
+	f.files["https://cdn/400000000002"] = []byte(pngBytes)
+	f.files["https://cdn/1001"] = decalXML(555000000002)
+	c := cfg(300000000002)
+	c.AssetType = "Image"
+	r := Start(context.Background(), f, openStore(t), c)
+	snap := wait(t, r)
+	pairs, _, _ := r.Results(0)
+	if snap.Done != 1 || pairs[0].NewID != 555000000002 || string(f.creates[0].Data) != pngBytes {
+		t.Fatalf("snap %+v pairs %v items %+v", snap, pairs, r.Items())
+	}
+}
+
+func TestDecalImageID(t *testing.T) {
+	if id, ok := DecalImageID(decalXML(123456789)); !ok || id != 123456789 {
+		t.Fatalf("got %d %v", id, ok)
+	}
+	if id, ok := DecalImageID([]byte(`<url>rbxassetid://987654321</url>`)); !ok || id != 987654321 {
+		t.Fatalf("got %d %v", id, ok)
+	}
+	if _, ok := DecalImageID([]byte(pngBytes)); ok {
+		t.Fatal("png parsed as decal")
+	}
+}
+
+func TestSnapshotHasEndTime(t *testing.T) {
+	f := newFake()
+	f.anim(110000000000009)
+	r := Start(context.Background(), f, openStore(t), cfg(110000000000009))
+	snap := wait(t, r)
+	if snap.Ended.IsZero() || snap.Ended.Before(snap.Started) {
+		t.Fatalf("snap %+v", snap)
+	}
+}
+
+func TestCheckLabelsEverything(t *testing.T) {
+	f := newFake()
+	f.anim(110000000000020)
+	f.info[110000000000021] = roblox.AssetInfo{ID: 110000000000021, Name: "Mine", TypeID: 24, CreatorType: "Group", CreatorID: 9}
+	f.info[110000000000022] = roblox.AssetInfo{ID: 110000000000022, Name: "Song", TypeID: 3, CreatorType: "User", CreatorID: 77}
+	f.anim(110000000000023)
+	st := openStore(t)
+	st.MapPut(110000000000023, "Group:9", 42)
+	api := &strictInfo{fakeAPI: f}
+	got, err := Check(context.Background(), api, st, cfg(110000000000020, 110000000000021, 110000000000022, 110000000000023, 16777215, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int64]string{
+		110000000000020: "upload",
+		110000000000021: "yours",
+		110000000000022: "wrongType",
+		110000000000023: "reuploaded",
+		16777215:        "notAsset",
+		1:               "notAsset",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for _, c := range got {
+		if want[c.ID] != c.Status {
+			t.Fatalf("%d: got %s want %s", c.ID, c.Status, want[c.ID])
+		}
+	}
+	if got[0].Name != "Anim" {
+		t.Fatalf("name %+v", got[0])
+	}
+}
+
+func TestResultsFailedIDs(t *testing.T) {
+	f := newFake()
+	f.anim(110000000000030, 110000000000031)
+	f.create = func(r roblox.CreateRequest) (roblox.Operation, error) { return roblox.Operation{}, errors.New("boom") }
+	r := Start(context.Background(), f, openStore(t), cfg(110000000000030, 110000000000031))
+	wait(t, r)
+	if ids := r.FailedIDs(); len(ids) != 2 {
+		t.Fatalf("failed %v", ids)
 	}
 }

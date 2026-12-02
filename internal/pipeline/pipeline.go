@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -38,7 +39,11 @@ const (
 	StateCancelled RunState = "Cancelled"
 )
 
-var watchdog = 3 * time.Minute
+var (
+	watchdog   = 3 * time.Minute
+	imageTries = 40
+	imageRetry = 3 * time.Second
+)
 
 const (
 	creatorWorkers = 4
@@ -94,15 +99,20 @@ func bucketsFor(key string, l Limits) *keyBuckets {
 	return b
 }
 
-var assetTypes = map[string]struct {
-	TypeID      int32
+type assetSpec struct {
+	TypeIDs     []int32
 	CloudType   string
 	ContentType string
 	Label       string
-}{
-	"Animation": {24, "Animation", "model/x-rbxm", "animation"},
-	"Sound":     {3, "Audio", "", "sound"},
-	"Mesh":      {4, "Mesh", "model/x-file-mesh-data", "mesh"},
+}
+
+const decalType int32 = 13
+
+var assetTypes = map[string]assetSpec{
+	"Animation": {[]int32{24}, "Animation", "model/x-rbxm", "animation"},
+	"Sound":     {[]int32{3}, "Audio", "", "sound"},
+	"Mesh":      {[]int32{4}, "Mesh", "model/x-file-mesh-data", "mesh"},
+	"Image":     {[]int32{1, decalType}, "Decal", "", "image"},
 }
 
 type API interface {
@@ -145,6 +155,7 @@ type RunSnapshot struct {
 	Failed    int       `json:"failed"`
 	Skipped   int       `json:"skipped"`
 	Started   time.Time `json:"started"`
+	Ended     time.Time `json:"ended"`
 }
 
 type Event struct {
@@ -190,6 +201,7 @@ type Run struct {
 	state    RunState
 	reason   string
 	started  time.Time
+	ended    time.Time
 	gate     chan struct{}
 	finished bool
 	done     chan struct{}
@@ -243,7 +255,7 @@ func (r *Run) emit(e Event) {
 }
 
 func (r *Run) snapshotLocked() RunSnapshot {
-	s := RunSnapshot{ID: r.ID, AssetType: r.cfg.AssetType, State: r.state, Reason: r.reason, Total: len(r.items), Started: r.started}
+	s := RunSnapshot{ID: r.ID, AssetType: r.cfg.AssetType, State: r.state, Reason: r.reason, Total: len(r.items), Started: r.started, Ended: r.ended}
 	for _, it := range r.items {
 		switch it.State {
 		case StateDone:
@@ -283,6 +295,18 @@ func (r *Run) Results(after int) ([]store.Pair, int, bool) {
 	defer r.mu.Unlock()
 	after = min(max(after, 0), len(r.pairs))
 	return append([]store.Pair(nil), r.pairs[after:]...), len(r.pairs), r.finished
+}
+
+func (r *Run) FailedIDs() []int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var ids []int64
+	for _, it := range r.items {
+		if it.State == StateFailed {
+			ids = append(ids, it.ID)
+		}
+	}
+	return ids
 }
 
 func (r *Run) log(level, msg string) {
@@ -539,7 +563,7 @@ func (r *Run) run() {
 	var order []string
 	for start := 0; start < len(todo); start += 50 {
 		chunk := todo[start:min(start+50, len(todo))]
-		for _, it := range r.info(chunk, spec.TypeID, spec.Label) {
+		for _, it := range r.info(chunk, spec.TypeIDs, spec.Label) {
 			key := fmt.Sprintf("%s:%d", it.info.CreatorType, it.info.CreatorID)
 			if _, seen := groups[key]; !seen {
 				order = append(order, key)
@@ -600,7 +624,7 @@ func (r *Run) lookup(ids []int64) ([]roblox.AssetInfo, []int64, error) {
 	return append(left, right...), append(badLeft, badRight...), nil
 }
 
-func (r *Run) info(chunk []*item, typeID int32, label string) []*item {
+func (r *Run) info(chunk []*item, typeIDs []int32, label string) []*item {
 	for _, it := range chunk {
 		r.set(it, StateInfo)
 	}
@@ -631,7 +655,7 @@ func (r *Run) info(chunk []*item, typeID int32, label string) []*item {
 			r.skip(it, "not an asset")
 		case !found:
 			r.skip(it, "not found")
-		case in.TypeID != typeID:
+		case !slices.Contains(typeIDs, in.TypeID):
 			r.skip(it, "not a "+label)
 		case fmt.Sprintf("%s:%d", in.CreatorType, in.CreatorID) == r.target || in.CreatorID == 1:
 			r.skip(it, "already usable")
@@ -771,8 +795,20 @@ func (r *Run) transfer(it *item, url string) {
 		return
 	}
 
+	if spec.CloudType == "Decal" && it.info.TypeID == decalType {
+		if data, err = r.decalImage(ctx, it, data); err != nil {
+			if ctx.Err() == nil {
+				r.fail(it, "couldn't read the decal's image: "+err.Error())
+			}
+			return
+		}
+	}
+
 	contentType := spec.ContentType
-	if contentType == "" {
+	switch {
+	case spec.CloudType == "Decal":
+		contentType = sniffImageType(data)
+	case contentType == "":
 		contentType = sniffAudioType(data)
 	}
 
@@ -831,7 +867,68 @@ func (r *Run) transfer(it *item, url string) {
 		}
 	}
 
-	r.complete(it, op.AssetID)
+	newID := op.AssetID
+	if spec.CloudType == "Decal" {
+		if newID, err = r.uploadedImage(ctx, it, op.AssetID); err != nil {
+			if ctx.Err() == nil {
+				r.fail(it, fmt.Sprintf("uploaded as decal %d but couldn't get its image id: %v", op.AssetID, err))
+			}
+			return
+		}
+	}
+
+	r.complete(it, newID)
+}
+
+func (r *Run) fetch(ctx context.Context, it *item, id int64) ([]byte, error) {
+	var locs []roblox.Location
+	err := r.call(ctx, it, locateBucket, func() (err error) {
+		locs, err = r.api.Locate(ctx, []int64{id}, 0)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(locs) == 0 || locs[0].URL == "" {
+		msg := "no download URL"
+		if len(locs) > 0 && locs[0].Error != "" {
+			msg = locs[0].Error
+		}
+		return nil, errors.New(msg)
+	}
+
+	var data []byte
+	err = r.call(ctx, it, nil, func() (err error) {
+		data, err = r.api.Download(ctx, locs[0].URL)
+		return err
+	})
+	return data, err
+}
+
+func (r *Run) decalImage(ctx context.Context, it *item, decal []byte) ([]byte, error) {
+	imageID, ok := DecalImageID(decal)
+	if !ok {
+		return nil, errors.New("no image inside the decal")
+	}
+	return r.fetch(ctx, it, imageID)
+}
+
+func (r *Run) uploadedImage(ctx context.Context, it *item, decalID int64) (int64, error) {
+	var lastErr error
+	for range imageTries {
+		data, err := r.fetch(ctx, it, decalID)
+		if err == nil {
+			if id, ok := DecalImageID(data); ok {
+				return id, nil
+			}
+			err = errors.New("no image inside the decal")
+		}
+		lastErr = err
+		if sleep(ctx, imageRetry) != nil {
+			return 0, ctx.Err()
+		}
+	}
+	return 0, lastErr
 }
 
 func uploadReason(err error) string {
@@ -864,6 +961,7 @@ func (r *Run) finish() {
 
 	r.mu.Lock()
 	r.finished = true
+	r.ended = time.Now()
 	rec := store.RunRecord{ID: r.ID, AssetType: r.cfg.AssetType, PlaceID: r.cfg.PlaceID, Started: r.started, Ended: time.Now(), Pairs: append([]store.Pair(nil), r.pairs...)}
 	for _, it := range r.items {
 		if it.State == StateFailed {

@@ -15,6 +15,7 @@ type Settings struct {
 	Port    int
 	Cookie  string
 	UserKey string
+	IconID  int64
 }
 
 type Pair struct {
@@ -49,6 +50,7 @@ type settingsFile struct {
 	Port    int    `json:"port"`
 	Cookie  string `json:"cookie,omitempty"`
 	UserKey string `json:"userKey,omitempty"`
+	IconID  int64  `json:"iconId,omitempty"`
 }
 
 func Open(dir string) (*Store, error) {
@@ -110,6 +112,7 @@ func (s *Store) LoadSettings() (Settings, error) {
 	if f.Port != 0 {
 		out.Port = f.Port
 	}
+	out.IconID = f.IconID
 	if out.Cookie, err = open(f.Cookie); err != nil {
 		return out, err
 	}
@@ -120,7 +123,7 @@ func (s *Store) LoadSettings() (Settings, error) {
 }
 
 func (s *Store) SaveSettings(in Settings) error {
-	f := settingsFile{Port: in.Port}
+	f := settingsFile{Port: in.Port, IconID: in.IconID}
 	var err error
 	if f.Cookie, err = seal(in.Cookie); err != nil {
 		return err

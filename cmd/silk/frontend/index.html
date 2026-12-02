@@ -21,13 +21,15 @@
     <a href="#history" data-view="history" class="nav">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 2M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9"/></svg>History
     </a>
-    <a href="#setup" data-view="setup" class="nav">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Setup<span class="badge" id="setup-badge" hidden></span>
-    </a>
     <a href="#settings" data-view="settings" class="nav">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings
     </a>
-    <div class="who" id="who"></div>
+    <div class="rail-foot">
+    <a href="#setup" data-view="setup" class="nav">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Setup<span class="badge" id="setup-badge" hidden></span>
+    </a>
+      <div class="who" id="who"></div>
+    </div>
   </nav>
 
   <main>
@@ -78,7 +80,7 @@
 
         <div class="split">
           <div>
-            <h2>In flight</h2>
+            <h2>In progress <span class="queued" id="queued"></span></h2>
             <ul class="flight" id="flight"></ul>
             <p class="quiet" id="flight-empty">Waiting for the next asset.</p>
           </div>

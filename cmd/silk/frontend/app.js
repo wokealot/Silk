@@ -11,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 
 const state = { app: null, items: new Map(), logLines: 0, runId: null, frame: 0 };
 
-const typeWords = { Animation: "animations", Sound: "sounds", Mesh: "meshes" };
+const typeWords = { Animation: "animations", Sound: "sounds", Mesh: "meshes", Image: "images" };
 const stateWords = {
   Queued: "Queued",
   Info: "Reading info",
@@ -48,8 +48,9 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-function elapsed(since) {
-  const s = Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 1000));
+function elapsed(since, until) {
+  const end = until && !until.startsWith("0001") ? new Date(until).getTime() : Date.now();
+  const s = Math.max(0, Math.floor((end - new Date(since).getTime()) / 1000));
   const m = Math.floor(s / 60);
   const h = Math.floor(m / 60);
   if (h) return `${h}h ${m % 60}m`;
@@ -139,7 +140,7 @@ function renderRun() {
   $("run-title").textContent = finished
     ? run.state === "Cancelled" ? `Cancelled reuploading ${word}` : `Reuploaded ${word}`
     : `Reuploading ${word}`;
-  $("run-sub").textContent = finished ? `Took ${elapsed(run.started)}. Studio swaps the new ids in as it receives them.` : `Running for ${elapsed(run.started)}`;
+  $("run-sub").textContent = finished ? `Took ${elapsed(run.started, run.ended)}. Studio swaps the new ids in as it receives them.` : `Running for ${elapsed(run.started)}`;
 
   $("count-done").textContent = handled;
   $("count-total").textContent = run.total;
@@ -184,6 +185,8 @@ function renderRun() {
     }),
   );
   $("flight-empty").hidden = flying.length > 0 || finished;
+  const waiting = items.filter((i) => i.state === "Queued").length;
+  $("queued").textContent = waiting && !finished ? `${waiting} waiting` : "";
 
   const failed = items.filter((i) => i.state === "Failed");
   $("failures").hidden = failed.length === 0;

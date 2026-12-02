@@ -30,6 +30,7 @@ type App struct {
 	viewers    int
 	lastSeen   time.Time
 	everSeen   bool
+	iconBusy   bool
 	openWindow func()
 }
 
@@ -76,11 +77,13 @@ func (a *App) routes(mux *http.ServeMux) {
 	api.HandleFunc("POST /api/key", a.saveUserKey)
 	api.HandleFunc("POST /api/port", a.setPort)
 	api.HandleFunc("POST /api/plugin/install", func(w http.ResponseWriter, r *http.Request) {
-		if err := installPlugin(pluginsDir()); err != nil {
+		set, _ := a.st.LoadSettings()
+		if err := installPlugin(pluginsDir(), pluginWithIcon(set.IconID)); err != nil {
 			fail(w, http.StatusInternalServerError, "couldn't write the plugin: "+err.Error())
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+		go a.ensureIcon()
 	})
 	api.HandleFunc("POST /api/plugin/open", func(w http.ResponseWriter, r *http.Request) {
 		os.MkdirAll(pluginsDir(), 0o755)
@@ -157,7 +160,7 @@ func (a *App) snapshot() stateView {
 	}
 	v.Quota = a.currentQuota(false)
 	v.PluginsDir = pluginsDir()
-	v.PluginInstalled = pluginInstalled(v.PluginsDir)
+	v.PluginInstalled = pluginPresent(v.PluginsDir)
 	v.PluginSeen = a.srv.PluginSeen()
 	return v
 }
@@ -289,6 +292,7 @@ func (a *App) saveUserKey(w http.ResponseWriter, r *http.Request) {
 	a.currentQuota(true)
 	w.WriteHeader(http.StatusNoContent)
 	go a.broadcastState()
+	go a.ensureIcon()
 }
 
 func (a *App) resumeIfKeyPause() {
@@ -369,6 +373,41 @@ func (a *App) export(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fail(w, http.StatusNotFound, "run not found")
+}
+
+func (a *App) ensureIcon() {
+	a.mu.Lock()
+	if a.iconBusy {
+		a.mu.Unlock()
+		return
+	}
+	a.iconBusy = true
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.iconBusy = false
+		a.mu.Unlock()
+	}()
+
+	set, _ := a.st.LoadSettings()
+	u := a.client.User()
+	if set.IconID != 0 || set.UserKey == "" || u.ID == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	id, err := uploadIcon(ctx, a.client, set.UserKey, u.ID)
+	if err != nil {
+		a.hub.publish("log", pipeline.Event{Kind: "log", Level: "warn", Log: "couldn't upload the plugin icon: " + err.Error()})
+		return
+	}
+	set, _ = a.st.LoadSettings()
+	set.IconID = id
+	a.st.SaveSettings(set)
+	if pluginPresent(pluginsDir()) {
+		installPlugin(pluginsDir(), pluginWithIcon(id))
+	}
+	a.broadcastState()
 }
 
 func (a *App) pump(run *pipeline.Run) {
