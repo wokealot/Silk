@@ -1,4 +1,4 @@
-# 2.0.0 - Silk
+# 1.0.0
 
 Renamed to Silk and rebuilt both halves.
 
@@ -22,6 +22,10 @@ Plugin
 - Retry failed and Undo last run buttons.
 - Mesh parts are swapped in place with ApplyMesh, so children, joints and properties are kept.
 - Removed the old theme system and the Discord links.
+
+---
+
+Everything below is from kartFr's Asset-Reuploader, which Silk is based on.
 
 # [1.4.1](https://github.com/kartFr/Asset-Reuploader/releases/tag/1.4.1) - September 15th, 2025
 - Got rid of atomic writing (very naive to put that in lmaooo)
