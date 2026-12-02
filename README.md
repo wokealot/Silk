@@ -8,13 +8,13 @@
 
 ---
 
-![Silk](docs/images/setup.png)
+![Silk dashboard](docs/images/dashboard.png)
 
 ## How to use
 
 1. Open **Silk.exe** and follow the Setup page. It takes about two minutes.
 2. In Studio, open **Silk** from the Plugins tab.
-3. Pick a type, click **Reupload all**, check the list, and click **Reupload**.
+3. Pick a type and click **Reupload all**, or click **Reupload everything** to do every type at once.
 
 That's it. Silk uploads everything and swaps the new ids into your place as they finish.
 
