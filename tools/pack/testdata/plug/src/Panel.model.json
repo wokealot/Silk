@@ -1,0 +1,23 @@
+{
+	"className": "Frame",
+	"properties": {
+		"Size": { "UDim2": [[1, 0], [0, 40]] },
+		"BackgroundColor3": { "Color3": [0.1, 0.2, 0.3] },
+		"AnchorPoint": { "Vector2": [0.5, 0] },
+		"Visible": { "Bool": false },
+		"BackgroundTransparency": { "Float32": 0.25 },
+		"LayoutOrder": { "Int32": 3 }
+	},
+	"children": [
+		{
+			"name": "Title",
+			"className": "TextLabel",
+			"properties": {
+				"Text": { "String": "A & B <c>" },
+				"TextXAlignment": { "Enum": 0 },
+				"FontFace": { "Font": { "family": "rbxasset://fonts/families/GothamSSm.json", "weight": "SemiBold", "style": "Normal" } }
+			}
+		},
+		{ "name": "Corner", "className": "UICorner", "properties": { "CornerRadius": { "UDim": [0, 8] } } }
+	]
+}
