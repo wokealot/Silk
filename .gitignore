@@ -1,3 +1,8 @@
 sourcemap.json
 api-key.txt
-cookie.txt
+cookie.txt.superpowers/
+bin/
+Packages/
+*.rbxm
+!plugin/**/*.rbxmx
+node_modules/
