@@ -11,7 +11,15 @@ local Theme = require(script.Parent.Theme)
 local PointingHand = "rbxasset://SystemCursors/PointingHand"
 
 local Glide = Faye.Info(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-local Snap = Faye.SpringInfo(0.45, 4, 0.8)
+local Hover = Faye.SpringInfo(0.36, 0.95, 0.5)
+local Press = Faye.SpringInfo(0.15, 0.75, 0.4)
+local Pop = Faye.SpringInfo(0.5, 1, 0.5)
+local Enter = Faye.SpringInfo(0.45, 0.9, 0.5)
+local Squish = Faye.SpringInfo(0.45, 1.1, 0.32)
+local Fade = Faye.Info(0.25, Enum.EasingStyle.Sine)
+local Tint = Faye.Info(0.2, Enum.EasingStyle.Sine)
+local Stagger = 0.022
+local Lowered = UDim2.fromOffset(0, 24)
 
 local AssetTypes = { "Animation", "Sound", "Mesh", "Image" }
 local SourceNames = { "Scripts", "Strings", "Numbers" }
@@ -123,6 +131,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local Busy = Thread:Value(false)
 	local HoverAll = Thread:Value(false)
 	local Overlay = Thread:Value(nil)
+	local Shown = Thread:Value(Widget.Enabled)
 	local Picked = Thread:Value({})
 	local Swapped = Thread:Value({})
 	local Chain = Thread:Value("")
@@ -154,6 +163,45 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end)
 	end
 
+	local function Bounce(Button : GuiButton, Owner : any)
+		local Size = Owner:Value(1)
+		local Feel = Owner:Value(Squish)
+		local Thickness = Owner:Value(1)
+		local Hovered = false
+		local Held = false
+
+		local function Update()
+			Feel:Set(if Held then Press else Squish)
+			Size:Set(if Held then 0.97 elseif Hovered then 1.03 else 1)
+			Thickness:Set(if Hovered then 1.6 else 1)
+		end
+
+		Owner:Connect(Button.MouseEnter, function()
+			Hovered = true
+			Update()
+		end)
+		Owner:Connect(Button.MouseLeave, function()
+			Hovered, Held = false, false
+			Update()
+		end)
+		Owner:Connect(Button.MouseButton1Down, function()
+			Held = true
+			Update()
+		end)
+		Owner:Connect(Button.MouseButton1Up, function()
+			Held = false
+			Update()
+		end)
+		Owner:Configure(Button.Scale) { Scale = Owner:Animation(Size, Feel) }
+
+		local Stroke = Button:FindFirstChild("Stroke")
+		if not Stroke then
+			return
+		end
+
+		Owner:Configure(Stroke) { Thickness = Owner:Animation(Thickness, Hover) }
+	end
+
 	local function Color(Key : string, Owner : any?)
 		return (Owner or Thread):Do(function(Grab)
 			return Grab(Palette)[Key]
@@ -168,6 +216,48 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			Value:Set(Compute(Grab))
 		end)
 		return Value
+	end
+
+	local function Toggle(Track : GuiButton, IsOn : (any) -> boolean, Flip : () -> ())
+		local Hovered = Thread:Value(false)
+		local Held = Thread:Value(false)
+
+		Thread:Configure(Track) {
+			BackgroundColor3 = Thread:Animation(Derived(function(Grab)
+				local Colors = Grab(Palette)
+				return if IsOn(Grab) then Colors.Accent else Colors.Line
+			end), Tint),
+			Activated = Flip,
+			MouseEnter = function()
+				Hovered:Set(true)
+			end,
+			MouseLeave = function()
+				Hovered:Set(false)
+				Held:Set(false)
+			end,
+			MouseButton1Down = function()
+				Held:Set(true)
+			end,
+			MouseButton1Up = function()
+				Held:Set(false)
+			end,
+		}
+		Thread:Configure(Track.Knob) {
+			BackgroundColor3 = Thread:Animation(Derived(function(Grab)
+				local Colors = Grab(Palette)
+				return if IsOn(Grab) then Colors.AccentInk else Colors.Surface
+			end), Tint),
+			Position = Thread:Animation(Derived(function(Grab)
+				return if IsOn(Grab) then UDim2.new(1, -9, 0.5, 0) else UDim2.new(0, 9, 0.5, 0)
+			end), Squish),
+		}
+		Thread:Configure(Track.Knob.Scale) {
+			Scale = Thread:Animation(Derived(function(Grab)
+				return if Grab(Held) then 0.8 elseif Grab(Hovered) then 1.2 else 1
+			end), Derived(function(Grab)
+				return if Grab(Held) then Press else Squish
+			end)),
+		}
 	end
 
 	local function Classes(Kind : string): { [string]: boolean }?
@@ -244,6 +334,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Visible = Thread:Do(function(Grab)
 			return Grab(Overlay) == nil
 		end),
+		Position = Thread:Animation(Derived(function(Grab)
+			return if Grab(Overlay) == nil and Grab(Shown) then UDim2.new() else Lowered
+		end), Enter),
 	}
 
 	local Header = Body.Header
@@ -275,7 +368,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Position = Thread:Animation(Derived(function(Grab)
 			local Index = table.find(AssetTypes, Grab(AssetType)) or 1
 			return UDim2.new((Index - 1) / #AssetTypes, 2, 0, 2)
-		end), Snap),
+		end), Hover),
 	}
 
 	for _, Name in AssetTypes do
@@ -356,52 +449,26 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		local Row = Body.Sources[Name]
 
 		Thread:Configure(Row.Label) { TextColor3 = Color("Text") }
-		Thread:Configure(Row.Track) {
-			BackgroundColor3 = Thread:Do(function(Grab)
-				local Colors = Grab(Palette)
-				return if Grab(Sources)[Name] then Colors.Accent else Colors.Line
-			end),
-			Activated = function()
-				local Next = table.clone(Sources:Get())
-				Next[Name] = not Next[Name]
-				Sources:Set(Next)
-				Plugin:SetSetting("Sources", Next)
-				Rescan()
-			end,
-		}
-		Thread:Configure(Row.Track.Knob) {
-			BackgroundColor3 = Thread:Do(function(Grab)
-				local Colors = Grab(Palette)
-				return if Grab(Sources)[Name] then Colors.AccentInk else Colors.Surface
-			end),
-			Position = Thread:Animation(Derived(function(Grab)
-				return if Grab(Sources)[Name] then UDim2.new(1, -16, 0.5, 0) else UDim2.new(0, 2, 0.5, 0)
-			end), Snap),
-		}
+		Toggle(Row.Track, function(Grab)
+			return Grab(Sources)[Name] == true
+		end, function()
+			local Next = table.clone(Sources:Get())
+			Next[Name] = not Next[Name]
+			Sources:Set(Next)
+			Plugin:SetSetting("Sources", Next)
+			Rescan()
+		end)
 	end
 
 	local ReviewRow = Body.Sources.Review
 	Thread:Configure(ReviewRow.Label) { TextColor3 = Color("Text") }
-	Thread:Configure(ReviewRow.Track) {
-		BackgroundColor3 = Thread:Do(function(Grab)
-			local Colors = Grab(Palette)
-			return if Grab(ReviewFirst) then Colors.Accent else Colors.Line
-		end),
-		Activated = function()
-			local Next = not ReviewFirst:Get()
-			ReviewFirst:Set(Next)
-			Plugin:SetSetting("ReviewFirst", Next)
-		end,
-	}
-	Thread:Configure(ReviewRow.Track.Knob) {
-		BackgroundColor3 = Thread:Do(function(Grab)
-			local Colors = Grab(Palette)
-			return if Grab(ReviewFirst) then Colors.AccentInk else Colors.Surface
-		end),
-		Position = Thread:Animation(Derived(function(Grab)
-			return if Grab(ReviewFirst) then UDim2.new(1, -16, 0.5, 0) else UDim2.new(0, 2, 0.5, 0)
-		end), Snap),
-	}
+	Toggle(ReviewRow.Track, function(Grab)
+		return Grab(ReviewFirst)
+	end, function()
+		local Next = not ReviewFirst:Get()
+		ReviewFirst:Set(Next)
+		Plugin:SetSetting("ReviewFirst", Next)
+	end)
 
 	local PlacesFrame = Body.Places
 	local Input = PlacesFrame.Input
@@ -901,6 +968,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Visible = Thread:Do(function(Grab)
 			return Grab(Overlay) ~= nil
 		end),
+		Position = Thread:Animation(Derived(function(Grab)
+			return if Grab(Overlay) ~= nil then UDim2.new() else Lowered
+		end), Enter),
 	}
 	Thread:Configure(Preview.Back) {
 		TextColor3 = Color("Muted"),
@@ -1101,6 +1171,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 		for Index, Item in Rows(Current) do
 			local Row = PreviewTemplate:Clone()
+			local Hit = Row.Button
 			Row.LayoutOrder = Index
 			PreviewThread:Add(Row)
 
@@ -1108,48 +1179,55 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return if Item.On then Item.On(Get) else true
 			end
 			local Inset = if Item.On then 26 else 2
+			local Delay = math.min(Index, 24) * Stagger
 
-			PreviewThread:Configure(Row) { Activated = Item.Activate }
-			PreviewThread:Configure(Row.Check) {
+			PreviewThread:Configure(Hit) { Activated = Item.Activate }
+			PreviewThread:Configure(Hit.Scale) { Scale = PreviewThread:Animation(1, Pop, { From = 0.88, FirstDelayTime = Delay }) }
+			PreviewThread:Configure(Hit.Check) {
 				Visible = Item.On ~= nil,
 				BackgroundColor3 = PreviewThread:Do(function(Get)
 					local Colors = Get(Palette)
 					return if On(Get) then Colors.Accent else Colors.Surface
 				end),
 			}
-			PreviewThread:Configure(Row.Check.Stroke) { Color = Color("Line", PreviewThread) }
-			PreviewThread:Configure(Row.Check.Tick) {
+			PreviewThread:Configure(Hit.Check.Stroke) { Color = Color("Line", PreviewThread) }
+			PreviewThread:Configure(Hit.Check.Tick) {
 				TextColor3 = Color("AccentInk", PreviewThread),
 				Visible = PreviewThread:Do(On),
 			}
-			PreviewThread:Configure(Row.Label) {
+			PreviewThread:Configure(Hit.Label) {
 				Text = Item.Label,
 				Position = UDim2.new(0, Inset, 0, 1),
+				TextTransparency = PreviewThread:Animation(0, Fade, { From = 1, FirstDelayTime = Delay }),
 				TextColor3 = PreviewThread:Do(function(Get)
 					local Colors = Get(Palette)
 					return if On(Get) then Colors.Text else Colors.Faint
 				end),
 			}
-			PreviewThread:Configure(Row.Id) {
+			PreviewThread:Configure(Hit.Id) {
 				Text = Item.Sub,
 				Position = UDim2.new(0, Inset, 0, 16),
+				TextTransparency = PreviewThread:Animation(0, Fade, { From = 1, FirstDelayTime = Delay }),
 				TextColor3 = Color("Faint", PreviewThread),
 			}
-			PreviewThread:Configure(Row.Tag) {
+			PreviewThread:Configure(Hit.Tag) {
 				Text = Item.Tag,
+				TextTransparency = PreviewThread:Animation(0, Fade, { From = 1, FirstDelayTime = Delay }),
 				TextColor3 = Color(if Item.Strong then "Text" else "Muted", PreviewThread),
 			}
-			Pointer(Row, PreviewThread)
+			Pointer(Hit, PreviewThread)
 			Row.Parent = Preview.List
 		end
 	end)
 
 	Thread:Configure(Body.Retry) {
-		BackgroundColor3 = Color("Base"),
-		TextColor3 = Color("Text"),
 		Visible = Thread:Do(function(Grab)
 			return not Grab(Busy) and Grab(Phase).Step == "" and #Grab(FailedIds) > 0
 		end),
+	}
+	Thread:Configure(Body.Retry.Button) {
+		BackgroundColor3 = Color("Base"),
+		TextColor3 = Color("Text"),
 		Text = Thread:Do(function(Grab)
 			return `Retry {#Grab(FailedIds)} failed`
 		end),
@@ -1163,7 +1241,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			Begin(LastFound, Ids, LastKind)
 		end,
 	}
-	Thread:Configure(Body.Retry.Stroke) { Color = Color("Line") }
+	Thread:Configure(Body.Retry.Button.Stroke) { Color = Color("Line") }
 
 	local function Undo()
 		if Busy:Get() or Undoable:Get() == 0 then
@@ -1196,21 +1274,25 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	end
 
 	Thread:Configure(Body.Undo) {
-		BackgroundColor3 = Color("Base"),
-		TextColor3 = Color("Text"),
 		Visible = Thread:Do(function(Grab)
 			return not Grab(Busy) and Grab(Phase).Step == "" and Grab(Undoable) > 0
 		end),
-		Activated = Undo,
 	}
-	Thread:Configure(Body.Undo.Stroke) { Color = Color("Line") }
-
-	Thread:Configure(Body.Swapped) {
+	Thread:Configure(Body.Undo.Button) {
 		BackgroundColor3 = Color("Base"),
 		TextColor3 = Color("Text"),
+		Activated = Undo,
+	}
+	Thread:Configure(Body.Undo.Button.Stroke) { Color = Color("Line") }
+
+	Thread:Configure(Body.Swapped) {
 		Visible = Thread:Do(function(Grab)
 			return not Grab(Busy) and Grab(Phase).Step == "" and #Grab(Swapped) > 0
 		end),
+	}
+	Thread:Configure(Body.Swapped.Button) {
+		BackgroundColor3 = Color("Base"),
+		TextColor3 = Color("Text"),
 		Text = Thread:Do(function(Grab)
 			return `Show {#Grab(Swapped)} swapped`
 		end),
@@ -1228,9 +1310,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			Overlay:Set({ Mode = "Swapped", Items = Alive })
 		end,
 	}
-	Thread:Configure(Body.Swapped.Stroke) { Color = Color("Line") }
+	Thread:Configure(Body.Swapped.Button.Stroke) { Color = Color("Line") }
 
-	local TargetRow = Body.Target
+	local TargetRow = Body.Target.Button
 	Thread:Configure(TargetRow) { BackgroundColor3 = Color("Surface"), Activated = OpenTargets }
 	Thread:Configure(TargetRow.Stroke) { Color = Color("Line") }
 	Thread:Configure(TargetRow.Label) { TextColor3 = Color("Muted") }
@@ -1242,7 +1324,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end),
 	}
 
-	Thread:Configure(Body.Everything) {
+	Thread:Configure(Body.Everything.Button) {
 		BackgroundColor3 = Color("Base"),
 		TextColor3 = Color("Text"),
 		Text = Thread:Do(function(Grab)
@@ -1257,7 +1339,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end),
 		Activated = Everything,
 	}
-	Thread:Configure(Body.Everything.Stroke) { Color = Color("Line") }
+	Thread:Configure(Body.Everything.Button.Stroke) { Color = Color("Line") }
 
 	local Actions = Body.Actions
 	Thread:Configure(Actions.All) {
@@ -1322,7 +1404,18 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end),
 	}
 
-	Thread:Configure(Body.Message) { TextColor3 = Color("Muted"), Text = Message }
+	local MessageAlpha = Thread:Value(0)
+	local MessageFlip = false
+	Thread:Reactive(function(Grab)
+		Grab(Message)
+		MessageFlip = not MessageFlip
+		MessageAlpha:Set(if MessageFlip then 0.001 else 0)
+	end)
+	Thread:Configure(Body.Message) {
+		TextColor3 = Color("Muted"),
+		Text = Message,
+		TextTransparency = Thread:Animation(MessageAlpha, Fade, { AlwaysFrom = 1 }),
+	}
 
 	Thread:Reactive(function(Grab)
 		if not Grab(Busy) then
@@ -1344,6 +1437,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	end)
 
 	Cleaner:Connect(Widget:GetPropertyChangedSignal("Enabled"), function()
+		Shown:Set(Widget.Enabled)
 		if Widget.Enabled then
 			Rescan()
 		end
@@ -1356,6 +1450,10 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	for _, Item in Root:GetDescendants() do
 		if Item:IsA("GuiButton") then
 			Pointer(Item, Cleaner)
+		end
+
+		if Item:IsA("GuiButton") and Item:FindFirstChild("Scale") then
+			Bounce(Item, Thread)
 		end
 	end
 

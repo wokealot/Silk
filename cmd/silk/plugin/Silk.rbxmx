@@ -699,7 +699,15 @@ local Theme = require(script.Parent.Theme)
 local PointingHand = "rbxasset://SystemCursors/PointingHand"
 
 local Glide = Faye.Info(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-local Snap = Faye.SpringInfo(0.45, 4, 0.8)
+local Hover = Faye.SpringInfo(0.36, 0.95, 0.5)
+local Press = Faye.SpringInfo(0.15, 0.75, 0.4)
+local Pop = Faye.SpringInfo(0.5, 1, 0.5)
+local Enter = Faye.SpringInfo(0.45, 0.9, 0.5)
+local Squish = Faye.SpringInfo(0.45, 1.1, 0.32)
+local Fade = Faye.Info(0.25, Enum.EasingStyle.Sine)
+local Tint = Faye.Info(0.2, Enum.EasingStyle.Sine)
+local Stagger = 0.022
+local Lowered = UDim2.fromOffset(0, 24)
 
 local AssetTypes = { "Animation", "Sound", "Mesh", "Image" }
 local SourceNames = { "Scripts", "Strings", "Numbers" }
@@ -811,6 +819,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local Busy = Thread:Value(false)
 	local HoverAll = Thread:Value(false)
 	local Overlay = Thread:Value(nil)
+	local Shown = Thread:Value(Widget.Enabled)
 	local Picked = Thread:Value({})
 	local Swapped = Thread:Value({})
 	local Chain = Thread:Value("")
@@ -842,6 +851,45 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end)
 	end
 
+	local function Bounce(Button : GuiButton, Owner : any)
+		local Size = Owner:Value(1)
+		local Feel = Owner:Value(Squish)
+		local Thickness = Owner:Value(1)
+		local Hovered = false
+		local Held = false
+
+		local function Update()
+			Feel:Set(if Held then Press else Squish)
+			Size:Set(if Held then 0.97 elseif Hovered then 1.03 else 1)
+			Thickness:Set(if Hovered then 1.6 else 1)
+		end
+
+		Owner:Connect(Button.MouseEnter, function()
+			Hovered = true
+			Update()
+		end)
+		Owner:Connect(Button.MouseLeave, function()
+			Hovered, Held = false, false
+			Update()
+		end)
+		Owner:Connect(Button.MouseButton1Down, function()
+			Held = true
+			Update()
+		end)
+		Owner:Connect(Button.MouseButton1Up, function()
+			Held = false
+			Update()
+		end)
+		Owner:Configure(Button.Scale) { Scale = Owner:Animation(Size, Feel) }
+
+		local Stroke = Button:FindFirstChild("Stroke")
+		if not Stroke then
+			return
+		end
+
+		Owner:Configure(Stroke) { Thickness = Owner:Animation(Thickness, Hover) }
+	end
+
 	local function Color(Key : string, Owner : any?)
 		return (Owner or Thread):Do(function(Grab)
 			return Grab(Palette)[Key]
@@ -856,6 +904,48 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			Value:Set(Compute(Grab))
 		end)
 		return Value
+	end
+
+	local function Toggle(Track : GuiButton, IsOn : (any) -> boolean, Flip : () -> ())
+		local Hovered = Thread:Value(false)
+		local Held = Thread:Value(false)
+
+		Thread:Configure(Track) {
+			BackgroundColor3 = Thread:Animation(Derived(function(Grab)
+				local Colors = Grab(Palette)
+				return if IsOn(Grab) then Colors.Accent else Colors.Line
+			end), Tint),
+			Activated = Flip,
+			MouseEnter = function()
+				Hovered:Set(true)
+			end,
+			MouseLeave = function()
+				Hovered:Set(false)
+				Held:Set(false)
+			end,
+			MouseButton1Down = function()
+				Held:Set(true)
+			end,
+			MouseButton1Up = function()
+				Held:Set(false)
+			end,
+		}
+		Thread:Configure(Track.Knob) {
+			BackgroundColor3 = Thread:Animation(Derived(function(Grab)
+				local Colors = Grab(Palette)
+				return if IsOn(Grab) then Colors.AccentInk else Colors.Surface
+			end), Tint),
+			Position = Thread:Animation(Derived(function(Grab)
+				return if IsOn(Grab) then UDim2.new(1, -9, 0.5, 0) else UDim2.new(0, 9, 0.5, 0)
+			end), Squish),
+		}
+		Thread:Configure(Track.Knob.Scale) {
+			Scale = Thread:Animation(Derived(function(Grab)
+				return if Grab(Held) then 0.8 elseif Grab(Hovered) then 1.2 else 1
+			end), Derived(function(Grab)
+				return if Grab(Held) then Press else Squish
+			end)),
+		}
 	end
 
 	local function Classes(Kind : string): { [string]: boolean }?
@@ -932,6 +1022,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Visible = Thread:Do(function(Grab)
 			return Grab(Overlay) == nil
 		end),
+		Position = Thread:Animation(Derived(function(Grab)
+			return if Grab(Overlay) == nil and Grab(Shown) then UDim2.new() else Lowered
+		end), Enter),
 	}
 
 	local Header = Body.Header
@@ -963,7 +1056,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Position = Thread:Animation(Derived(function(Grab)
 			local Index = table.find(AssetTypes, Grab(AssetType)) or 1
 			return UDim2.new((Index - 1) / #AssetTypes, 2, 0, 2)
-		end), Snap),
+		end), Hover),
 	}
 
 	for _, Name in AssetTypes do
@@ -1044,52 +1137,26 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		local Row = Body.Sources[Name]
 
 		Thread:Configure(Row.Label) { TextColor3 = Color("Text") }
-		Thread:Configure(Row.Track) {
-			BackgroundColor3 = Thread:Do(function(Grab)
-				local Colors = Grab(Palette)
-				return if Grab(Sources)[Name] then Colors.Accent else Colors.Line
-			end),
-			Activated = function()
-				local Next = table.clone(Sources:Get())
-				Next[Name] = not Next[Name]
-				Sources:Set(Next)
-				Plugin:SetSetting("Sources", Next)
-				Rescan()
-			end,
-		}
-		Thread:Configure(Row.Track.Knob) {
-			BackgroundColor3 = Thread:Do(function(Grab)
-				local Colors = Grab(Palette)
-				return if Grab(Sources)[Name] then Colors.AccentInk else Colors.Surface
-			end),
-			Position = Thread:Animation(Derived(function(Grab)
-				return if Grab(Sources)[Name] then UDim2.new(1, -16, 0.5, 0) else UDim2.new(0, 2, 0.5, 0)
-			end), Snap),
-		}
+		Toggle(Row.Track, function(Grab)
+			return Grab(Sources)[Name] == true
+		end, function()
+			local Next = table.clone(Sources:Get())
+			Next[Name] = not Next[Name]
+			Sources:Set(Next)
+			Plugin:SetSetting("Sources", Next)
+			Rescan()
+		end)
 	end
 
 	local ReviewRow = Body.Sources.Review
 	Thread:Configure(ReviewRow.Label) { TextColor3 = Color("Text") }
-	Thread:Configure(ReviewRow.Track) {
-		BackgroundColor3 = Thread:Do(function(Grab)
-			local Colors = Grab(Palette)
-			return if Grab(ReviewFirst) then Colors.Accent else Colors.Line
-		end),
-		Activated = function()
-			local Next = not ReviewFirst:Get()
-			ReviewFirst:Set(Next)
-			Plugin:SetSetting("ReviewFirst", Next)
-		end,
-	}
-	Thread:Configure(ReviewRow.Track.Knob) {
-		BackgroundColor3 = Thread:Do(function(Grab)
-			local Colors = Grab(Palette)
-			return if Grab(ReviewFirst) then Colors.AccentInk else Colors.Surface
-		end),
-		Position = Thread:Animation(Derived(function(Grab)
-			return if Grab(ReviewFirst) then UDim2.new(1, -16, 0.5, 0) else UDim2.new(0, 2, 0.5, 0)
-		end), Snap),
-	}
+	Toggle(ReviewRow.Track, function(Grab)
+		return Grab(ReviewFirst)
+	end, function()
+		local Next = not ReviewFirst:Get()
+		ReviewFirst:Set(Next)
+		Plugin:SetSetting("ReviewFirst", Next)
+	end)
 
 	local PlacesFrame = Body.Places
 	local Input = PlacesFrame.Input
@@ -1589,6 +1656,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Visible = Thread:Do(function(Grab)
 			return Grab(Overlay) ~= nil
 		end),
+		Position = Thread:Animation(Derived(function(Grab)
+			return if Grab(Overlay) ~= nil then UDim2.new() else Lowered
+		end), Enter),
 	}
 	Thread:Configure(Preview.Back) {
 		TextColor3 = Color("Muted"),
@@ -1789,6 +1859,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 		for Index, Item in Rows(Current) do
 			local Row = PreviewTemplate:Clone()
+			local Hit = Row.Button
 			Row.LayoutOrder = Index
 			PreviewThread:Add(Row)
 
@@ -1796,48 +1867,55 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return if Item.On then Item.On(Get) else true
 			end
 			local Inset = if Item.On then 26 else 2
+			local Delay = math.min(Index, 24) * Stagger
 
-			PreviewThread:Configure(Row) { Activated = Item.Activate }
-			PreviewThread:Configure(Row.Check) {
+			PreviewThread:Configure(Hit) { Activated = Item.Activate }
+			PreviewThread:Configure(Hit.Scale) { Scale = PreviewThread:Animation(1, Pop, { From = 0.88, FirstDelayTime = Delay }) }
+			PreviewThread:Configure(Hit.Check) {
 				Visible = Item.On ~= nil,
 				BackgroundColor3 = PreviewThread:Do(function(Get)
 					local Colors = Get(Palette)
 					return if On(Get) then Colors.Accent else Colors.Surface
 				end),
 			}
-			PreviewThread:Configure(Row.Check.Stroke) { Color = Color("Line", PreviewThread) }
-			PreviewThread:Configure(Row.Check.Tick) {
+			PreviewThread:Configure(Hit.Check.Stroke) { Color = Color("Line", PreviewThread) }
+			PreviewThread:Configure(Hit.Check.Tick) {
 				TextColor3 = Color("AccentInk", PreviewThread),
 				Visible = PreviewThread:Do(On),
 			}
-			PreviewThread:Configure(Row.Label) {
+			PreviewThread:Configure(Hit.Label) {
 				Text = Item.Label,
 				Position = UDim2.new(0, Inset, 0, 1),
+				TextTransparency = PreviewThread:Animation(0, Fade, { From = 1, FirstDelayTime = Delay }),
 				TextColor3 = PreviewThread:Do(function(Get)
 					local Colors = Get(Palette)
 					return if On(Get) then Colors.Text else Colors.Faint
 				end),
 			}
-			PreviewThread:Configure(Row.Id) {
+			PreviewThread:Configure(Hit.Id) {
 				Text = Item.Sub,
 				Position = UDim2.new(0, Inset, 0, 16),
+				TextTransparency = PreviewThread:Animation(0, Fade, { From = 1, FirstDelayTime = Delay }),
 				TextColor3 = Color("Faint", PreviewThread),
 			}
-			PreviewThread:Configure(Row.Tag) {
+			PreviewThread:Configure(Hit.Tag) {
 				Text = Item.Tag,
+				TextTransparency = PreviewThread:Animation(0, Fade, { From = 1, FirstDelayTime = Delay }),
 				TextColor3 = Color(if Item.Strong then "Text" else "Muted", PreviewThread),
 			}
-			Pointer(Row, PreviewThread)
+			Pointer(Hit, PreviewThread)
 			Row.Parent = Preview.List
 		end
 	end)
 
 	Thread:Configure(Body.Retry) {
-		BackgroundColor3 = Color("Base"),
-		TextColor3 = Color("Text"),
 		Visible = Thread:Do(function(Grab)
 			return not Grab(Busy) and Grab(Phase).Step == "" and #Grab(FailedIds) > 0
 		end),
+	}
+	Thread:Configure(Body.Retry.Button) {
+		BackgroundColor3 = Color("Base"),
+		TextColor3 = Color("Text"),
 		Text = Thread:Do(function(Grab)
 			return `Retry {#Grab(FailedIds)} failed`
 		end),
@@ -1851,7 +1929,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			Begin(LastFound, Ids, LastKind)
 		end,
 	}
-	Thread:Configure(Body.Retry.Stroke) { Color = Color("Line") }
+	Thread:Configure(Body.Retry.Button.Stroke) { Color = Color("Line") }
 
 	local function Undo()
 		if Busy:Get() or Undoable:Get() == 0 then
@@ -1884,21 +1962,25 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	end
 
 	Thread:Configure(Body.Undo) {
-		BackgroundColor3 = Color("Base"),
-		TextColor3 = Color("Text"),
 		Visible = Thread:Do(function(Grab)
 			return not Grab(Busy) and Grab(Phase).Step == "" and Grab(Undoable) > 0
 		end),
-		Activated = Undo,
 	}
-	Thread:Configure(Body.Undo.Stroke) { Color = Color("Line") }
-
-	Thread:Configure(Body.Swapped) {
+	Thread:Configure(Body.Undo.Button) {
 		BackgroundColor3 = Color("Base"),
 		TextColor3 = Color("Text"),
+		Activated = Undo,
+	}
+	Thread:Configure(Body.Undo.Button.Stroke) { Color = Color("Line") }
+
+	Thread:Configure(Body.Swapped) {
 		Visible = Thread:Do(function(Grab)
 			return not Grab(Busy) and Grab(Phase).Step == "" and #Grab(Swapped) > 0
 		end),
+	}
+	Thread:Configure(Body.Swapped.Button) {
+		BackgroundColor3 = Color("Base"),
+		TextColor3 = Color("Text"),
 		Text = Thread:Do(function(Grab)
 			return `Show {#Grab(Swapped)} swapped`
 		end),
@@ -1916,9 +1998,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			Overlay:Set({ Mode = "Swapped", Items = Alive })
 		end,
 	}
-	Thread:Configure(Body.Swapped.Stroke) { Color = Color("Line") }
+	Thread:Configure(Body.Swapped.Button.Stroke) { Color = Color("Line") }
 
-	local TargetRow = Body.Target
+	local TargetRow = Body.Target.Button
 	Thread:Configure(TargetRow) { BackgroundColor3 = Color("Surface"), Activated = OpenTargets }
 	Thread:Configure(TargetRow.Stroke) { Color = Color("Line") }
 	Thread:Configure(TargetRow.Label) { TextColor3 = Color("Muted") }
@@ -1930,7 +2012,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end),
 	}
 
-	Thread:Configure(Body.Everything) {
+	Thread:Configure(Body.Everything.Button) {
 		BackgroundColor3 = Color("Base"),
 		TextColor3 = Color("Text"),
 		Text = Thread:Do(function(Grab)
@@ -1945,7 +2027,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end),
 		Activated = Everything,
 	}
-	Thread:Configure(Body.Everything.Stroke) { Color = Color("Line") }
+	Thread:Configure(Body.Everything.Button.Stroke) { Color = Color("Line") }
 
 	local Actions = Body.Actions
 	Thread:Configure(Actions.All) {
@@ -2010,7 +2092,18 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end),
 	}
 
-	Thread:Configure(Body.Message) { TextColor3 = Color("Muted"), Text = Message }
+	local MessageAlpha = Thread:Value(0)
+	local MessageFlip = false
+	Thread:Reactive(function(Grab)
+		Grab(Message)
+		MessageFlip = not MessageFlip
+		MessageAlpha:Set(if MessageFlip then 0.001 else 0)
+	end)
+	Thread:Configure(Body.Message) {
+		TextColor3 = Color("Muted"),
+		Text = Message,
+		TextTransparency = Thread:Animation(MessageAlpha, Fade, { AlwaysFrom = 1 }),
+	}
 
 	Thread:Reactive(function(Grab)
 		if not Grab(Busy) then
@@ -2032,6 +2125,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	end)
 
 	Cleaner:Connect(Widget:GetPropertyChangedSignal("Enabled"), function()
+		Shown:Set(Widget.Enabled)
 		if Widget.Enabled then
 			Rescan()
 		end
@@ -2045,6 +2139,10 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		if Item:IsA("GuiButton") then
 			Pointer(Item, Cleaner)
 		end
+
+		if Item:IsA("GuiButton") and Item:FindFirstChild("Scale") then
+			Bounce(Item, Thread)
+		end
 	end
 
 	Root.Parent = Widget
@@ -2054,7 +2152,7 @@ end
 return table.freeze({
 	Mount = Mount,
 })
-]]></ProtectedString></Properties><Item class="Frame" referent="RBX8"><Properties><string name="Name">Panel</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="ScrollingFrame" referent="RBX9"><Properties><string name="Name">Body</string><token name="AutomaticCanvasSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="CanvasSize"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><float name="ScrollBarImageTransparency">0.5</float><int name="ScrollBarThickness">3</int><token name="ScrollingDirection">2</token><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><token name="VerticalScrollBarInset">2</token></Properties><Item class="UIPadding" referent="RBX10"><Properties><string name="Name">Padding</string><UDim name="PaddingBottom"><S>0</S><O>14</O></UDim><UDim name="PaddingLeft"><S>0</S><O>14</O></UDim><UDim name="PaddingRight"><S>0</S><O>14</O></UDim><UDim name="PaddingTop"><S>0</S><O>14</O></UDim></Properties></Item><Item class="UIListLayout" referent="RBX11"><Properties><string name="Name">Layout</string><token name="FillDirection">1</token><UDim name="Padding"><S>0</S><O>12</O></UDim><token name="SortOrder">2</token></Properties></Item><Item class="Frame" referent="RBX12"><Properties><string name="Name">Header</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2></Properties><Item class="TextLabel" referent="RBX13"><Properties><string name="Name">Title</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0.5</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Silk</string><float name="TextSize">19</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="Frame" referent="RBX14"><Properties><string name="Name">Status</string><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.5</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="TextLabel" referent="RBX15"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-14</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Silk isn&#39;t running</string><float name="TextSize">12</float><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties></Item><Item class="Frame" referent="RBX16"><Properties><string name="Name">Dot</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>8</XO><YS>0</YS><YO>8</YO></UDim2></Properties><Item class="UICorner" referent="RBX17"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>4</O></UDim></Properties></Item></Item></Item></Item><Item class="Frame" referent="RBX18"><Properties><string name="Name">Switch</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>32</YO></UDim2></Properties><Item class="UICorner" referent="RBX19"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="Frame" referent="RBX20"><Properties><string name="Name">Highlight</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>2</XO><YS>0</YS><YO>2</YO></UDim2><UDim2 name="Size"><XS>0.25</XS><XO>-4</XO><YS>1</YS><YO>-4</YO></UDim2></Properties><Item class="UICorner" referent="RBX21"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>6</O></UDim></Properties></Item></Item><Item class="TextButton" referent="RBX22"><Properties><string name="Name">Animation</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.25</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Animation</string><float name="TextSize">13</float></Properties></Item><Item class="TextButton" referent="RBX23"><Properties><string name="Name">Sound</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.25</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.25</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Sound</string><float name="TextSize">13</float></Properties></Item><Item class="TextButton" referent="RBX24"><Properties><string name="Name">Mesh</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.25</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Mesh</string><float name="TextSize">13</float></Properties></Item><Item class="TextButton" referent="RBX25"><Properties><string name="Name">Image</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.75</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.25</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Image</string><float name="TextSize">13</float></Properties></Item></Item><Item class="Frame" referent="RBX26"><Properties><string name="Name">Kinds</string><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">3</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><bool name="Visible">false</bool></Properties><Item class="UIListLayout" referent="RBX27"><Properties><string name="Name">Layout</string><token name="FillDirection">0</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token><bool name="Wraps">true</bool></Properties></Item></Item><Item class="Frame" referent="RBX28"><Properties><string name="Name">Counts</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">4</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>52</YO></UDim2></Properties><Item class="Frame" referent="RBX29"><Properties><string name="Name">Ids</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.3333333333333333</XS><XO>-6</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="UICorner" referent="RBX30"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIPadding" referent="RBX31"><Properties><string name="Name">Padding</string><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingTop"><S>0</S><O>7</O></UDim></Properties></Item><Item class="TextLabel" referent="RBX32"><Properties><string name="Name">Value</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text">0</string><float name="TextSize">22</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX33"><Properties><string name="Name">Caption</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Ids found</string><float name="TextSize">11</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item></Item><Item class="Frame" referent="RBX34"><Properties><string name="Name">Instances</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0.3333333333333333</XS><XO>3</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.3333333333333333</XS><XO>-6</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="UICorner" referent="RBX35"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIPadding" referent="RBX36"><Properties><string name="Name">Padding</string><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingTop"><S>0</S><O>7</O></UDim></Properties></Item><Item class="TextLabel" referent="RBX37"><Properties><string name="Name">Value</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text">0</string><float name="TextSize">22</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX38"><Properties><string name="Name">Caption</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Instances</string><float name="TextSize">11</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item></Item><Item class="Frame" referent="RBX39"><Properties><string name="Name">Scripts</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0.6666666666666666</XS><XO>6</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.3333333333333333</XS><XO>-6</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="UICorner" referent="RBX40"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIPadding" referent="RBX41"><Properties><string name="Name">Padding</string><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingTop"><S>0</S><O>7</O></UDim></Properties></Item><Item class="TextLabel" referent="RBX42"><Properties><string name="Name">Value</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text">0</string><float name="TextSize">22</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX43"><Properties><string name="Name">Caption</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">In scripts</string><float name="TextSize">11</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item></Item></Item><Item class="Frame" referent="RBX44"><Properties><string name="Name">Sources</string><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">5</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2></Properties><Item class="UIListLayout" referent="RBX45"><Properties><string name="Name">Layout</string><UDim name="Padding"><S>0</S><O>2</O></UDim><token name="SortOrder">2</token></Properties></Item><Item class="TextLabel" referent="RBX46"><Properties><string name="Name">Caption</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>500</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Search in</string><float name="TextSize">12</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="Frame" referent="RBX47"><Properties><string name="Name">Scripts</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX48"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-50</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Scripts</string><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextButton" referent="RBX49"><Properties><string name="Name">Track</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>34</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text"></string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX50"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>9</O></UDim></Properties></Item><Item class="Frame" referent="RBX51"><Properties><string name="Name">Knob</string><Vector2 name="AnchorPoint"><X>0</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>2</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2></Properties><Item class="UICorner" referent="RBX52"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>7</O></UDim></Properties></Item></Item></Item></Item><Item class="Frame" referent="RBX53"><Properties><string name="Name">Strings</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX54"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-50</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">String values</string><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextButton" referent="RBX55"><Properties><string name="Name">Track</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>34</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text"></string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX56"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>9</O></UDim></Properties></Item><Item class="Frame" referent="RBX57"><Properties><string name="Name">Knob</string><Vector2 name="AnchorPoint"><X>0</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>2</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2></Properties><Item class="UICorner" referent="RBX58"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>7</O></UDim></Properties></Item></Item></Item></Item><Item class="Frame" referent="RBX59"><Properties><string name="Name">Numbers</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">3</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX60"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-50</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Number values</string><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextButton" referent="RBX61"><Properties><string name="Name">Track</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>34</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text"></string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX62"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>9</O></UDim></Properties></Item><Item class="Frame" referent="RBX63"><Properties><string name="Name">Knob</string><Vector2 name="AnchorPoint"><X>0</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>2</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2></Properties><Item class="UICorner" referent="RBX64"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>7</O></UDim></Properties></Item></Item></Item></Item><Item class="Frame" referent="RBX65"><Properties><string name="Name">Review</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">4</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX66"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-50</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Review before uploading</string><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextButton" referent="RBX67"><Properties><string name="Name">Track</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>34</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text"></string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX68"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>9</O></UDim></Properties></Item><Item class="Frame" referent="RBX69"><Properties><string name="Name">Knob</string><Vector2 name="AnchorPoint"><X>0</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>2</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2></Properties><Item class="UICorner" referent="RBX70"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>7</O></UDim></Properties></Item></Item></Item></Item></Item><Item class="Frame" referent="RBX71"><Properties><string name="Name">Places</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">6</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>150</YO></UDim2></Properties><Item class="TextLabel" referent="RBX72"><Properties><string name="Name">Caption</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>500</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Place ids</string><float name="TextSize">12</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="Frame" referent="RBX73"><Properties><string name="Name">Input</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>20</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2></Properties><Item class="UICorner" referent="RBX74"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX75"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="TextBox" referent="RBX76"><Properties><string name="Name">Box</string><float name="BackgroundTransparency">1</float><bool name="ClearTextOnFocus">false</bool><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><string name="PlaceholderText">Add a place id</string><UDim2 name="Position"><XS>0</XS><XO>10</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-44</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text"></string><float name="TextSize">13</float><token name="TextXAlignment">0</token></Properties></Item><Item class="TextButton" referent="RBX77"><Properties><string name="Name">Add</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>-4</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>26</XO><YS>0</YS><YO>22</YO></UDim2><string name="Text">+</string><float name="TextSize">16</float></Properties><Item class="UICorner" referent="RBX78"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>6</O></UDim></Properties></Item></Item></Item><Item class="ScrollingFrame" referent="RBX79"><Properties><string name="Name">List</string><token name="AutomaticCanvasSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="CanvasSize"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>58</YO></UDim2><int name="ScrollBarThickness">3</int><token name="ScrollingDirection">2</token><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>-58</YO></UDim2></Properties><Item class="UIListLayout" referent="RBX80"><Properties><string name="Name">Layout</string><token name="SortOrder">2</token></Properties></Item></Item><Item class="TextLabel" referent="RBX81"><Properties><string name="Name">Empty</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>58</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>-58</YO></UDim2><string name="Text">Public games of the asset owner are found on their own. Add private places here.</string><float name="TextSize">12</float><bool name="TextWrapped">true</bool><token name="TextXAlignment">0</token><token name="TextYAlignment">0</token></Properties></Item></Item><Item class="Frame" referent="RBX82"><Properties><string name="Name">Actions</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">8</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>34</YO></UDim2></Properties><Item class="TextButton" referent="RBX83"><Properties><string name="Name">All</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0.5</XS><XO>-4</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Reupload all</string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX84"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item></Item><Item class="TextButton" referent="RBX85"><Properties><string name="Name">Selected</string><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.5</XS><XO>-4</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Reupload selected</string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX86"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX87"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item></Item></Item><Item class="Frame" referent="RBX88"><Properties><string name="Name">Progress</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">10</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX89"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0.6</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Ready</string><float name="TextSize">12</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX90"><Properties><string name="Name">Numbers</string><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.4</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text"></string><float name="TextSize">12</float><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties></Item><Item class="Frame" referent="RBX91"><Properties><string name="Name">Track</string><Vector2 name="AnchorPoint"><X>0</X><Y>1</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>4</YO></UDim2></Properties><Item class="UICorner" referent="RBX92"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>2</O></UDim></Properties></Item><Item class="Frame" referent="RBX93"><Properties><string name="Name">Fill</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="UICorner" referent="RBX94"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>2</O></UDim></Properties></Item><Item class="UIGradient" referent="RBX95"><Properties><string name="Name">Sheen</string></Properties></Item></Item></Item></Item><Item class="TextLabel" referent="RBX96"><Properties><string name="Name">Message</string><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><int name="LayoutOrder">11</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><string name="Text"></string><float name="TextSize">12</float><bool name="TextWrapped">true</bool><token name="TextXAlignment">0</token><token name="TextYAlignment">0</token></Properties></Item><Item class="TextButton" referent="RBX97"><Properties><string name="Name">Retry</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><int name="LayoutOrder">12</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2><string name="Text">Retry failed</string><float name="TextSize">13</float><bool name="Visible">false</bool></Properties><Item class="UICorner" referent="RBX98"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX99"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item></Item><Item class="TextButton" referent="RBX100"><Properties><string name="Name">Undo</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><int name="LayoutOrder">13</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2><string name="Text">Undo last run</string><float name="TextSize">13</float><bool name="Visible">false</bool></Properties><Item class="UICorner" referent="RBX101"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX102"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item></Item><Item class="TextButton" referent="RBX103"><Properties><string name="Name">Target</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><int name="LayoutOrder">7</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2><string name="Text"></string><float name="TextSize">13</float><bool name="Visible">true</bool></Properties><Item class="UICorner" referent="RBX104"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX105"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="UIPadding" referent="RBX106"><Properties><string name="Name">Padding</string><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingRight"><S>0</S><O>10</O></UDim></Properties></Item><Item class="TextLabel" referent="RBX107"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0.4</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Upload to</string><float name="TextSize">12</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX108"><Properties><string name="Name">Value</string><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.6</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">This place’s owner  ›</string><float name="TextSize">12</float><token name="TextTruncate">1</token><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties></Item></Item><Item class="TextButton" referent="RBX109"><Properties><string name="Name">Everything</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><int name="LayoutOrder">9</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2><string name="Text">Reupload everything</string><float name="TextSize">13</float><bool name="Visible">true</bool></Properties><Item class="UICorner" referent="RBX110"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX111"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item></Item><Item class="TextButton" referent="RBX112"><Properties><string name="Name">Swapped</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><int name="LayoutOrder">14</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2><string name="Text">Show swapped</string><float name="TextSize">13</float><bool name="Visible">false</bool></Properties><Item class="UICorner" referent="RBX113"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX114"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item></Item></Item><Item class="Frame" referent="RBX115"><Properties><string name="Name">Preview</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><bool name="Visible">false</bool></Properties><Item class="UIPadding" referent="RBX116"><Properties><string name="Name">Padding</string><UDim name="PaddingBottom"><S>0</S><O>14</O></UDim><UDim name="PaddingLeft"><S>0</S><O>14</O></UDim><UDim name="PaddingRight"><S>0</S><O>14</O></UDim><UDim name="PaddingTop"><S>0</S><O>14</O></UDim></Properties></Item><Item class="TextButton" referent="RBX117"><Properties><string name="Name">Back</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0</XS><XO>70</XO><YS>0</YS><YO>22</YO></UDim2><string name="Text">‹  Back</string><float name="TextSize">13</float><token name="TextXAlignment">0</token></Properties></Item><Item class="TextLabel" referent="RBX118"><Properties><string name="Name">Title</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>28</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text">Review</string><float name="TextSize">18</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX119"><Properties><string name="Name">Summary</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>54</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>32</YO></UDim2><string name="Text"></string><float name="TextSize">12</float><bool name="TextWrapped">true</bool><token name="TextXAlignment">0</token><token name="TextYAlignment">0</token></Properties></Item><Item class="Frame" referent="RBX120"><Properties><string name="Name">Tools</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>90</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>20</YO></UDim2></Properties><Item class="TextButton" referent="RBX121"><Properties><string name="Name">All</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0</XS><XO>70</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Select all</string><float name="TextSize">12</float><token name="TextXAlignment">0</token></Properties></Item><Item class="TextButton" referent="RBX122"><Properties><string name="Name">None</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>76</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>80</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Select none</string><float name="TextSize">12</float><token name="TextXAlignment">0</token></Properties></Item></Item><Item class="ScrollingFrame" referent="RBX123"><Properties><string name="Name">List</string><token name="AutomaticCanvasSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="CanvasSize"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>116</YO></UDim2><int name="ScrollBarThickness">4</int><token name="ScrollingDirection">2</token><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>-162</YO></UDim2><token name="VerticalScrollBarInset">2</token></Properties><Item class="UIListLayout" referent="RBX124"><Properties><string name="Name">Layout</string><token name="SortOrder">2</token></Properties></Item></Item><Item class="TextButton" referent="RBX125"><Properties><string name="Name">Go</string><Vector2 name="AnchorPoint"><X>0</X><Y>1</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>34</YO></UDim2><string name="Text">Reupload</string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX126"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item></Item></Item><Item class="Folder" referent="RBX127"><Properties><string name="Name">Templates</string></Properties><Item class="Frame" referent="RBX128"><Properties><string name="Name">PlaceRow</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX129"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-30</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text"></string><float name="TextSize">12</float><token name="TextTruncate">1</token><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextButton" referent="RBX130"><Properties><string name="Name">Delete</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2><string name="Text">×</string><float name="TextSize">15</float></Properties></Item></Item><Item class="TextButton" referent="RBX131"><Properties><string name="Name">PreviewRow</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2><string name="Text"></string><float name="TextSize">13</float></Properties><Item class="Frame" referent="RBX132"><Properties><string name="Name">Check</string><Vector2 name="AnchorPoint"><X>0</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>2</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2></Properties><Item class="UICorner" referent="RBX133"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>4</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX134"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="TextLabel" referent="RBX135"><Properties><string name="Name">Tick</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">✓</string><float name="TextSize">12</float><token name="TextXAlignment">2</token><token name="TextYAlignment">1</token></Properties></Item></Item><Item class="TextLabel" referent="RBX136"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>26</XO><YS>0</YS><YO>1</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-124</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text"></string><float name="TextSize">13</float><token name="TextTruncate">1</token><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX137"><Properties><string name="Name">Id</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>26</XO><YS>0</YS><YO>16</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-124</XO><YS>0</YS><YO>12</YO></UDim2><string name="Text"></string><float name="TextSize">11</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX138"><Properties><string name="Name">Tag</string><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>500</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>-8</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>84</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text"></string><float name="TextSize">11</float><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties></Item></Item><Item class="TextButton" referent="RBX139"><Properties><string name="Name">Chip</string><bool name="AutoButtonColor">false</bool><token name="AutomaticSize">1</token><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>500</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text"></string><float name="TextSize">12</float></Properties><Item class="UICorner" referent="RBX140"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>6</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX141"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="UIPadding" referent="RBX142"><Properties><string name="Name">Padding</string><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingRight"><S>0</S><O>10</O></UDim></Properties></Item></Item></Item></Item></Item><Item class="Folder" referent="RBX143"><Properties><string name="Name">Packages</string></Properties><Item class="ModuleScript" referent="RBX144"><Properties><string name="Name">Faye</string><ProtectedString name="Source"><![CDATA[--[=[
+]]></ProtectedString></Properties><Item class="Frame" referent="RBX8"><Properties><string name="Name">Panel</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="ScrollingFrame" referent="RBX9"><Properties><string name="Name">Body</string><token name="AutomaticCanvasSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="CanvasSize"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><float name="ScrollBarImageTransparency">0.5</float><int name="ScrollBarThickness">3</int><token name="ScrollingDirection">2</token><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><token name="VerticalScrollBarInset">2</token></Properties><Item class="UIPadding" referent="RBX10"><Properties><string name="Name">Padding</string><UDim name="PaddingBottom"><S>0</S><O>14</O></UDim><UDim name="PaddingLeft"><S>0</S><O>14</O></UDim><UDim name="PaddingRight"><S>0</S><O>14</O></UDim><UDim name="PaddingTop"><S>0</S><O>14</O></UDim></Properties></Item><Item class="UIListLayout" referent="RBX11"><Properties><string name="Name">Layout</string><token name="FillDirection">1</token><UDim name="Padding"><S>0</S><O>12</O></UDim><token name="SortOrder">2</token></Properties></Item><Item class="Frame" referent="RBX12"><Properties><string name="Name">Header</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2></Properties><Item class="TextLabel" referent="RBX13"><Properties><string name="Name">Title</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0.5</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Silk</string><float name="TextSize">19</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="Frame" referent="RBX14"><Properties><string name="Name">Status</string><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.5</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="TextLabel" referent="RBX15"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-14</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Silk isn&#39;t running</string><float name="TextSize">12</float><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties></Item><Item class="Frame" referent="RBX16"><Properties><string name="Name">Dot</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>8</XO><YS>0</YS><YO>8</YO></UDim2></Properties><Item class="UICorner" referent="RBX17"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>4</O></UDim></Properties></Item></Item></Item></Item><Item class="Frame" referent="RBX18"><Properties><string name="Name">Switch</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>32</YO></UDim2></Properties><Item class="UICorner" referent="RBX19"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="Frame" referent="RBX20"><Properties><string name="Name">Highlight</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>2</XO><YS>0</YS><YO>2</YO></UDim2><UDim2 name="Size"><XS>0.25</XS><XO>-4</XO><YS>1</YS><YO>-4</YO></UDim2></Properties><Item class="UICorner" referent="RBX21"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>6</O></UDim></Properties></Item></Item><Item class="TextButton" referent="RBX22"><Properties><string name="Name">Animation</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.25</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Animation</string><float name="TextSize">13</float></Properties></Item><Item class="TextButton" referent="RBX23"><Properties><string name="Name">Sound</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.25</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.25</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Sound</string><float name="TextSize">13</float></Properties></Item><Item class="TextButton" referent="RBX24"><Properties><string name="Name">Mesh</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.25</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Mesh</string><float name="TextSize">13</float></Properties></Item><Item class="TextButton" referent="RBX25"><Properties><string name="Name">Image</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.75</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.25</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Image</string><float name="TextSize">13</float></Properties></Item></Item><Item class="Frame" referent="RBX26"><Properties><string name="Name">Kinds</string><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">3</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><bool name="Visible">false</bool></Properties><Item class="UIListLayout" referent="RBX27"><Properties><string name="Name">Layout</string><token name="FillDirection">0</token><UDim name="Padding"><S>0</S><O>6</O></UDim><token name="SortOrder">2</token><bool name="Wraps">true</bool></Properties></Item></Item><Item class="Frame" referent="RBX28"><Properties><string name="Name">Counts</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">4</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>52</YO></UDim2></Properties><Item class="Frame" referent="RBX29"><Properties><string name="Name">Ids</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.3333333333333333</XS><XO>-6</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="UICorner" referent="RBX30"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIPadding" referent="RBX31"><Properties><string name="Name">Padding</string><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingTop"><S>0</S><O>7</O></UDim></Properties></Item><Item class="TextLabel" referent="RBX32"><Properties><string name="Name">Value</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text">0</string><float name="TextSize">22</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX33"><Properties><string name="Name">Caption</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Ids found</string><float name="TextSize">11</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item></Item><Item class="Frame" referent="RBX34"><Properties><string name="Name">Instances</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0.3333333333333333</XS><XO>3</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.3333333333333333</XS><XO>-6</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="UICorner" referent="RBX35"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIPadding" referent="RBX36"><Properties><string name="Name">Padding</string><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingTop"><S>0</S><O>7</O></UDim></Properties></Item><Item class="TextLabel" referent="RBX37"><Properties><string name="Name">Value</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text">0</string><float name="TextSize">22</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX38"><Properties><string name="Name">Caption</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Instances</string><float name="TextSize">11</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item></Item><Item class="Frame" referent="RBX39"><Properties><string name="Name">Scripts</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0.6666666666666666</XS><XO>6</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.3333333333333333</XS><XO>-6</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="UICorner" referent="RBX40"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIPadding" referent="RBX41"><Properties><string name="Name">Padding</string><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingTop"><S>0</S><O>7</O></UDim></Properties></Item><Item class="TextLabel" referent="RBX42"><Properties><string name="Name">Value</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text">0</string><float name="TextSize">22</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX43"><Properties><string name="Name">Caption</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">In scripts</string><float name="TextSize">11</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item></Item></Item><Item class="Frame" referent="RBX44"><Properties><string name="Name">Sources</string><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">5</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2></Properties><Item class="UIListLayout" referent="RBX45"><Properties><string name="Name">Layout</string><UDim name="Padding"><S>0</S><O>2</O></UDim><token name="SortOrder">2</token></Properties></Item><Item class="TextLabel" referent="RBX46"><Properties><string name="Name">Caption</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>500</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Search in</string><float name="TextSize">12</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="Frame" referent="RBX47"><Properties><string name="Name">Scripts</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">1</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX48"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-50</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Scripts</string><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextButton" referent="RBX49"><Properties><string name="Name">Track</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>34</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text"></string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX50"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>9</O></UDim></Properties></Item><Item class="Frame" referent="RBX51"><Properties><string name="Name">Knob</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>9</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2></Properties><Item class="UICorner" referent="RBX52"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>7</O></UDim></Properties></Item><Item class="UIScale" referent="RBX53"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item></Item><Item class="Frame" referent="RBX54"><Properties><string name="Name">Strings</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">2</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX55"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-50</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">String values</string><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextButton" referent="RBX56"><Properties><string name="Name">Track</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>34</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text"></string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX57"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>9</O></UDim></Properties></Item><Item class="Frame" referent="RBX58"><Properties><string name="Name">Knob</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>9</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2></Properties><Item class="UICorner" referent="RBX59"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>7</O></UDim></Properties></Item><Item class="UIScale" referent="RBX60"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item></Item><Item class="Frame" referent="RBX61"><Properties><string name="Name">Numbers</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">3</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX62"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-50</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Number values</string><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextButton" referent="RBX63"><Properties><string name="Name">Track</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>34</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text"></string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX64"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>9</O></UDim></Properties></Item><Item class="Frame" referent="RBX65"><Properties><string name="Name">Knob</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>9</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2></Properties><Item class="UICorner" referent="RBX66"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>7</O></UDim></Properties></Item><Item class="UIScale" referent="RBX67"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item></Item><Item class="Frame" referent="RBX68"><Properties><string name="Name">Review</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">4</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX69"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-50</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Review before uploading</string><float name="TextSize">13</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextButton" referent="RBX70"><Properties><string name="Name">Track</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>34</XO><YS>0</YS><YO>18</YO></UDim2><string name="Text"></string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX71"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>9</O></UDim></Properties></Item><Item class="Frame" referent="RBX72"><Properties><string name="Name">Knob</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>9</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>14</YO></UDim2></Properties><Item class="UICorner" referent="RBX73"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>7</O></UDim></Properties></Item><Item class="UIScale" referent="RBX74"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item></Item></Item><Item class="Frame" referent="RBX75"><Properties><string name="Name">Places</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">6</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>150</YO></UDim2></Properties><Item class="TextLabel" referent="RBX76"><Properties><string name="Name">Caption</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>500</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Place ids</string><float name="TextSize">12</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="Frame" referent="RBX77"><Properties><string name="Name">Input</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>20</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2></Properties><Item class="UICorner" referent="RBX78"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX79"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="TextBox" referent="RBX80"><Properties><string name="Name">Box</string><float name="BackgroundTransparency">1</float><bool name="ClearTextOnFocus">false</bool><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><string name="PlaceholderText">Add a place id</string><UDim2 name="Position"><XS>0</XS><XO>10</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-44</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text"></string><float name="TextSize">13</float><token name="TextXAlignment">0</token></Properties></Item><Item class="TextButton" referent="RBX81"><Properties><string name="Name">Add</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>-17</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>26</XO><YS>0</YS><YO>22</YO></UDim2><string name="Text">+</string><float name="TextSize">16</float></Properties><Item class="UICorner" referent="RBX82"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>6</O></UDim></Properties></Item><Item class="UIScale" referent="RBX83"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item><Item class="ScrollingFrame" referent="RBX84"><Properties><string name="Name">List</string><token name="AutomaticCanvasSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="CanvasSize"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>58</YO></UDim2><int name="ScrollBarThickness">3</int><token name="ScrollingDirection">2</token><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>-58</YO></UDim2></Properties><Item class="UIListLayout" referent="RBX85"><Properties><string name="Name">Layout</string><token name="SortOrder">2</token></Properties></Item></Item><Item class="TextLabel" referent="RBX86"><Properties><string name="Name">Empty</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>58</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>-58</YO></UDim2><string name="Text">Public games of the asset owner are found on their own. Add private places here.</string><float name="TextSize">12</float><bool name="TextWrapped">true</bool><token name="TextXAlignment">0</token><token name="TextYAlignment">0</token></Properties></Item></Item><Item class="Frame" referent="RBX87"><Properties><string name="Name">Actions</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">8</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>34</YO></UDim2></Properties><Item class="TextButton" referent="RBX88"><Properties><string name="Name">All</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.25</XS><XO>-2</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.5</XS><XO>-4</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Reupload all</string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX89"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIScale" referent="RBX90"><Properties><string name="Name">Scale</string></Properties></Item></Item><Item class="TextButton" referent="RBX91"><Properties><string name="Name">Selected</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.75</XS><XO>2</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.5</XS><XO>-4</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Reupload selected</string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX92"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX93"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="UIScale" referent="RBX94"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item><Item class="Frame" referent="RBX95"><Properties><string name="Name">Progress</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">10</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX96"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0.6</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text">Ready</string><float name="TextSize">12</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX97"><Properties><string name="Name">Numbers</string><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.4</XS><XO>0</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text"></string><float name="TextSize">12</float><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties></Item><Item class="Frame" referent="RBX98"><Properties><string name="Name">Track</string><Vector2 name="AnchorPoint"><X>0</X><Y>1</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>4</YO></UDim2></Properties><Item class="UICorner" referent="RBX99"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>2</O></UDim></Properties></Item><Item class="Frame" referent="RBX100"><Properties><string name="Name">Fill</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2></Properties><Item class="UICorner" referent="RBX101"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>2</O></UDim></Properties></Item><Item class="UIGradient" referent="RBX102"><Properties><string name="Name">Sheen</string></Properties></Item></Item></Item></Item><Item class="TextLabel" referent="RBX103"><Properties><string name="Name">Message</string><token name="AutomaticSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><int name="LayoutOrder">11</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><string name="Text"></string><float name="TextSize">12</float><bool name="TextWrapped">true</bool><token name="TextXAlignment">0</token><token name="TextYAlignment">0</token></Properties></Item><Item class="Frame" referent="RBX104"><Properties><string name="Name">Retry</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">12</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2><bool name="Visible">false</bool></Properties><Item class="TextButton" referent="RBX105"><Properties><string name="Name">Button</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Retry failed</string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX106"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX107"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="UIScale" referent="RBX108"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item><Item class="Frame" referent="RBX109"><Properties><string name="Name">Undo</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">13</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2><bool name="Visible">false</bool></Properties><Item class="TextButton" referent="RBX110"><Properties><string name="Name">Button</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Undo last run</string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX111"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX112"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="UIScale" referent="RBX113"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item><Item class="Frame" referent="RBX114"><Properties><string name="Name">Target</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">7</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2><bool name="Visible">true</bool></Properties><Item class="TextButton" referent="RBX115"><Properties><string name="Name">Button</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text"></string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX116"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX117"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="UIPadding" referent="RBX118"><Properties><string name="Name">Padding</string><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingRight"><S>0</S><O>10</O></UDim></Properties></Item><Item class="TextLabel" referent="RBX119"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0.4</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Upload to</string><float name="TextSize">12</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX120"><Properties><string name="Name">Value</string><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0.6</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">This place’s owner  ›</string><float name="TextSize">12</float><token name="TextTruncate">1</token><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties></Item><Item class="UIScale" referent="RBX121"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item><Item class="Frame" referent="RBX122"><Properties><string name="Name">Everything</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">9</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2><bool name="Visible">true</bool></Properties><Item class="TextButton" referent="RBX123"><Properties><string name="Name">Button</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Reupload everything</string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX124"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX125"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="UIScale" referent="RBX126"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item><Item class="Frame" referent="RBX127"><Properties><string name="Name">Swapped</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><int name="LayoutOrder">14</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2><bool name="Visible">false</bool></Properties><Item class="TextButton" referent="RBX128"><Properties><string name="Name">Button</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Show swapped</string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX129"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX130"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="UIScale" referent="RBX131"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item></Item><Item class="Frame" referent="RBX132"><Properties><string name="Name">Preview</string><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><bool name="Visible">false</bool></Properties><Item class="UIPadding" referent="RBX133"><Properties><string name="Name">Padding</string><UDim name="PaddingBottom"><S>0</S><O>14</O></UDim><UDim name="PaddingLeft"><S>0</S><O>14</O></UDim><UDim name="PaddingRight"><S>0</S><O>14</O></UDim><UDim name="PaddingTop"><S>0</S><O>14</O></UDim></Properties></Item><Item class="TextButton" referent="RBX134"><Properties><string name="Name">Back</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0</XS><XO>70</XO><YS>0</YS><YO>22</YO></UDim2><string name="Text">‹  Back</string><float name="TextSize">13</float><token name="TextXAlignment">0</token></Properties></Item><Item class="TextLabel" referent="RBX135"><Properties><string name="Name">Title</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>28</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text">Review</string><float name="TextSize">18</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX136"><Properties><string name="Name">Summary</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>54</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>32</YO></UDim2><string name="Text"></string><float name="TextSize">12</float><bool name="TextWrapped">true</bool><token name="TextXAlignment">0</token><token name="TextYAlignment">0</token></Properties></Item><Item class="Frame" referent="RBX137"><Properties><string name="Name">Tools</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>90</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>20</YO></UDim2></Properties><Item class="TextButton" referent="RBX138"><Properties><string name="Name">All</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0</XS><XO>70</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Select all</string><float name="TextSize">12</float><token name="TextXAlignment">0</token></Properties></Item><Item class="TextButton" referent="RBX139"><Properties><string name="Name">None</string><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>76</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>80</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">Select none</string><float name="TextSize">12</float><token name="TextXAlignment">0</token></Properties></Item></Item><Item class="ScrollingFrame" referent="RBX140"><Properties><string name="Name">List</string><token name="AutomaticCanvasSize">2</token><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="CanvasSize"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>116</YO></UDim2><int name="ScrollBarThickness">4</int><token name="ScrollingDirection">2</token><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>-162</YO></UDim2><token name="VerticalScrollBarInset">2</token></Properties><Item class="UIListLayout" referent="RBX141"><Properties><string name="Name">Layout</string><token name="SortOrder">2</token></Properties></Item></Item><Item class="TextButton" referent="RBX142"><Properties><string name="Name">Go</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>1</YS><YO>-17</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>34</YO></UDim2><string name="Text">Reupload</string><float name="TextSize">13</float></Properties><Item class="UICorner" referent="RBX143"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>8</O></UDim></Properties></Item><Item class="UIScale" referent="RBX144"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item><Item class="Folder" referent="RBX145"><Properties><string name="Name">Templates</string></Properties><Item class="Frame" referent="RBX146"><Properties><string name="Name">PlaceRow</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>26</YO></UDim2></Properties><Item class="TextLabel" referent="RBX147"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>-30</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text"></string><float name="TextSize">12</float><token name="TextTruncate">1</token><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextButton" referent="RBX148"><Properties><string name="Name">Delete</string><Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2><string name="Text">×</string><float name="TextSize">15</float></Properties></Item></Item><Item class="Frame" referent="RBX149"><Properties><string name="Name">PreviewRow</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>0</YS><YO>30</YO></UDim2></Properties><Item class="TextButton" referent="RBX150"><Properties><string name="Name">Button</string><Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2><bool name="AutoButtonColor">false</bool><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>600</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text"></string><float name="TextSize">13</float></Properties><Item class="Frame" referent="RBX151"><Properties><string name="Name">Check</string><Vector2 name="AnchorPoint"><X>0</X><Y>0.5</Y></Vector2><float name="BackgroundTransparency">0</float><int name="BorderSizePixel">0</int><UDim2 name="Position"><XS>0</XS><XO>2</XO><YS>0.5</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2></Properties><Item class="UICorner" referent="RBX152"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>4</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX153"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="TextLabel" referent="RBX154"><Properties><string name="Name">Tick</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>1</XS><XO>0</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text">✓</string><float name="TextSize">12</float><token name="TextXAlignment">2</token><token name="TextYAlignment">1</token></Properties></Item></Item><Item class="TextLabel" referent="RBX155"><Properties><string name="Name">Label</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>26</XO><YS>0</YS><YO>1</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-124</XO><YS>0</YS><YO>16</YO></UDim2><string name="Text"></string><float name="TextSize">13</float><token name="TextTruncate">1</token><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX156"><Properties><string name="Name">Id</string><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>0</XS><XO>26</XO><YS>0</YS><YO>16</YO></UDim2><UDim2 name="Size"><XS>1</XS><XO>-124</XO><YS>0</YS><YO>12</YO></UDim2><string name="Text"></string><float name="TextSize">11</float><token name="TextXAlignment">0</token><token name="TextYAlignment">1</token></Properties></Item><Item class="TextLabel" referent="RBX157"><Properties><string name="Name">Tag</string><Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2><float name="BackgroundTransparency">1</float><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>500</Weight><Style>Normal</Style></Font><UDim2 name="Position"><XS>1</XS><XO>-8</XO><YS>0</YS><YO>0</YO></UDim2><UDim2 name="Size"><XS>0</XS><XO>84</XO><YS>1</YS><YO>0</YO></UDim2><string name="Text"></string><float name="TextSize">11</float><token name="TextXAlignment">1</token><token name="TextYAlignment">1</token></Properties></Item><Item class="UIScale" referent="RBX158"><Properties><string name="Name">Scale</string></Properties></Item></Item></Item><Item class="TextButton" referent="RBX159"><Properties><string name="Name">Chip</string><bool name="AutoButtonColor">false</bool><token name="AutomaticSize">1</token><int name="BorderSizePixel">0</int><Font name="FontFace"><Family><url>rbxasset://fonts/families/BuilderSans.json</url></Family><Weight>500</Weight><Style>Normal</Style></Font><UDim2 name="Size"><XS>0</XS><XO>0</XO><YS>0</YS><YO>24</YO></UDim2><string name="Text"></string><float name="TextSize">12</float></Properties><Item class="UICorner" referent="RBX160"><Properties><string name="Name">Corner</string><UDim name="CornerRadius"><S>0</S><O>6</O></UDim></Properties></Item><Item class="UIStroke" referent="RBX161"><Properties><string name="Name">Stroke</string><token name="ApplyStrokeMode">1</token><float name="Thickness">1</float></Properties></Item><Item class="UIPadding" referent="RBX162"><Properties><string name="Name">Padding</string><UDim name="PaddingLeft"><S>0</S><O>10</O></UDim><UDim name="PaddingRight"><S>0</S><O>10</O></UDim></Properties></Item></Item></Item></Item></Item><Item class="Folder" referent="RBX163"><Properties><string name="Name">Packages</string></Properties><Item class="ModuleScript" referent="RBX164"><Properties><string name="Name">Faye</string><ProtectedString name="Source"><![CDATA[--[=[
     @class Thread
     Threads help us contain/clean our components.
     ```lua
@@ -2478,7 +2576,7 @@ return {
     CloneTable = CloneTable;
     AdvancedIterate = AdvancedIterate;
     Lerp = Lerp;
-}]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX145"><Properties><string name="Name">AdvancedIterate</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+}]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX165"><Properties><string name="Name">AdvancedIterate</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local typetxt = "Iterate";
 --[=[
     @method AdvancedIterate
@@ -2496,7 +2594,7 @@ return function(Tab: any,Func: (Index: any,Value: any,Thread: Types.Thread?,Enti
     }
     
     return Iterate;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX146"><Properties><string name="Name">Animation</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX166"><Properties><string name="Name">Animation</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local Utility = require(script.Parent.Misc.FayeUtility)
 local typetxt,idtxt = "Animation","Anim_"
 local counter = 0;
@@ -2613,7 +2711,7 @@ return function(Goal: any,Info: (Types.Info | Types.SpringInfo)?,Modifications: 
         new.DestroyOnClean = true;
     end
     return new;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX147"><Properties><string name="Name">Clean</string><ProtectedString name="Source"><![CDATA[local CleanPortion = require(script.Parent.Misc.CleanPortion)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX167"><Properties><string name="Name">Clean</string><ProtectedString name="Source"><![CDATA[local CleanPortion = require(script.Parent.Misc.CleanPortion)
 function Recursive(Scope,Count: number?)
 	if Scope == nil then
 		return
@@ -2641,7 +2739,7 @@ end
 return function(Scope)
 	Recursive(Scope)
 end
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX148"><Properties><string name="Name">CloneAnimation</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX168"><Properties><string name="Name">CloneAnimation</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local Utility = require(script.Parent.Misc.FayeUtility)
 --[=[
     @function CloneAnimation
@@ -2667,7 +2765,7 @@ return function (Animaiton: {[any]: any},Modifications: Types.AnimationModificat
     Animaiton.FirstInfo = Modifications.FirstInfo;
     Animaiton.FirstGoal = Modifications.FirstGoal;
     return Animaiton
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX149"><Properties><string name="Name">CloneTable</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Misc.FayeUtility)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX169"><Properties><string name="Name">CloneTable</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Misc.FayeUtility)
 --[=[
     @function CloneTable
     @within Thread
@@ -2696,7 +2794,7 @@ return function (Table: {[any]: any}, cloneFunction: (Index: any, Value: any) ->
     else
         return table.clone(Table)
     end
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX150"><Properties><string name="Name">Compile</string><ProtectedString name="Source"><![CDATA[local to = typeof
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX170"><Properties><string name="Name">Compile</string><ProtectedString name="Source"><![CDATA[local to = typeof
 local sf = string.find
 local sb = string.sub
 --local tc = table.clear
@@ -2845,7 +2943,7 @@ end
 return function(Entity: {Instance: Instance, Thread: any, CleanThread: any}, Props: {},...)
     Recursive(Entity, Props,...)
 end
-]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX151"><Properties><string name="Name">Compilers</string><ProtectedString name="Source"><![CDATA[local tins, tf, tr = table.insert, table.find, table.remove
+]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX171"><Properties><string name="Name">Compilers</string><ProtectedString name="Source"><![CDATA[local tins, tf, tr = table.insert, table.find, table.remove
 local tof = typeof
 local tc = table.clear
 local repeatedCompile = require(script.repeatedCompile)
@@ -3001,7 +3099,7 @@ local m = {
 }
 
 return m
-]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX152"><Properties><string name="Name">CompileAnimations</string><ProtectedString name="Source"><![CDATA[local ValueClasses = require(script.Parent.Parent.Parent.Misc.ValueClasses)
+]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX172"><Properties><string name="Name">CompileAnimations</string><ProtectedString name="Source"><![CDATA[local ValueClasses = require(script.Parent.Parent.Parent.Misc.ValueClasses)
 local Types = require(script.Parent.Parent.Parent.FayeTypes)
 local Utility = require(script.Parent.Parent.Parent.Misc.FayeUtility)
 
@@ -3280,7 +3378,7 @@ return function(Entity: Types.FayeInstance, Index: string, Anim: Types.Animation
     end
     
    end
-end]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX153"><Properties><string name="Name">Lerps</string><ProtectedString name="Source"><![CDATA[local ipairs = ipairs
+end]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX173"><Properties><string name="Name">Lerps</string><ProtectedString name="Source"><![CDATA[local ipairs = ipairs
 local c3new,nrnew,nskp,ppn,rnew,udmnew,rectnew,r3new,nsnew,cskp,csnew = Color3.new, NumberRange.new, NumberSequenceKeypoint.new,
 	PhysicalProperties.new,Ray.new,UDim.new,Rect.new,Region3.new,
 		NumberSequence.new,ColorSequenceKeypoint.new,ColorSequence.new
@@ -3587,7 +3685,7 @@ local Lerps = setmetatable({
 	end;
 })
 
-return Lerps]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX154"><Properties><string name="Name">Player</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.Parent.Parent.Parent.FayeTypes)
+return Lerps]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX174"><Properties><string name="Name">Player</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.Parent.Parent.Parent.FayeTypes)
 local Utility = require(script.Parent.Parent.Parent.Parent.Misc.FayeUtility)
 local m = {}
 
@@ -3908,7 +4006,7 @@ function  m.Remove(Id: string)
         return true;
    end
 end
-return m;]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX155"><Properties><string name="Name">AnimatorStorage</string><ProtectedString name="Source"><![CDATA[return {
+return m;]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX175"><Properties><string name="Name">AnimatorStorage</string><ProtectedString name="Source"><![CDATA[return {
     Holder = nil;
     Ids = nil;
     Step = nil;
@@ -3932,7 +4030,7 @@ return m;]]></ProtectedString></Properties><Item class="ModuleScript" referent="
     Active = setmetatable({},{__mode = "k"}); -- weak
     Count = 0;
     RegularTweenCount = 0;
-}]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX156"><Properties><string name="Name">OverlapFixer</string><ProtectedString name="Source"><![CDATA[local Storage =require(script.Parent.AnimatorStorage)
+}]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX176"><Properties><string name="Name">OverlapFixer</string><ProtectedString name="Source"><![CDATA[local Storage =require(script.Parent.AnimatorStorage)
 
 local m = {};
 
@@ -3959,7 +4057,7 @@ function m.Remove(Entity: Instance, Property: string)
     end
 end
  
-return m;]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX157"><Properties><string name="Name">Spring</string><ProtectedString name="Source"><![CDATA[local sqrt,exp,cos,pi = math.sqrt,math.exp,math.cos,math.pi
+return m;]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX177"><Properties><string name="Name">Spring</string><ProtectedString name="Source"><![CDATA[local sqrt,exp,cos,pi = math.sqrt,math.exp,math.cos,math.pi
 return function (T, frequency, damping)
 	T = math.clamp(T, 0, 1)
 
@@ -3975,7 +4073,7 @@ return function (T, frequency, damping)
 		return 1 + displacement * decay * cos(omegaD * T)
 	end
 
-end]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX158"><Properties><string name="Name">CompileIterate</string><ProtectedString name="Source"><![CDATA[
+end]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX178"><Properties><string name="Name">CompileIterate</string><ProtectedString name="Source"><![CDATA[
 local Types = require(script.Parent.Parent.Parent.FayeTypes)
 local Utility = require(script.Parent.Parent.Parent.Misc.FayeUtility)
 local instancetxt,destroytxt,tabletxt,numbertxt = "Instance","Destroy","table","number"
@@ -4180,7 +4278,7 @@ return function (Instance: Types.FayeInstance,_, Iterate: Types.Value,Compile: (
     end
     --|>
     
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX159"><Properties><string name="Name">CompileLerp</string><ProtectedString name="Source"><![CDATA[local LerpPlayer = require(script.LerpPlayer)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX179"><Properties><string name="Name">CompileLerp</string><ProtectedString name="Source"><![CDATA[local LerpPlayer = require(script.LerpPlayer)
 local FayeUtility = require(script.Parent.Parent.Parent.Misc.FayeUtility)
 local ValueClasses = require(script.Parent.Parent.Parent.Misc.ValueClasses)
 local Types = require(script.Parent.Parent.Parent.FayeTypes)
@@ -4271,7 +4369,7 @@ return function (Entity: Types.FayeInstance, Index: any, Value: Types.Lerp)
             FayeUtility.AddToThread(Thread,Delete)
         end
     end
-end]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX160"><Properties><string name="Name">LerpPlayer</string><ProtectedString name="Source"><![CDATA[local RunService = game:GetService("RunService")
+end]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX180"><Properties><string name="Name">LerpPlayer</string><ProtectedString name="Source"><![CDATA[local RunService = game:GetService("RunService")
 local FayeUtility = require(script.Parent.Parent.Parent.Parent.Misc.FayeUtility)
 
 local Active = setmetatable({},{__mode = "k"}); -- weak
@@ -4409,7 +4507,7 @@ function m.Remove(id)
     end
 end
 
-return m;]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX161"><Properties><string name="Name">CompileSignal</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.Parent.Parent.FayeTypes)
+return m;]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX181"><Properties><string name="Name">CompileSignal</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.Parent.Parent.FayeTypes)
 local Utility = require(script.Parent.Parent.Parent.Misc.FayeUtility)
 
 
@@ -4468,7 +4566,7 @@ return function (Instance: Types.FayeInstance,Index, Signal: Types.Signal)
         end
         Utility.AddToThread(EqThread,Delete)
     end
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX162"><Properties><string name="Name">CompileSpecialThread</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.Parent.Parent.FayeTypes)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX182"><Properties><string name="Name">CompileSpecialThread</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.Parent.Parent.FayeTypes)
 local Utility = require(script.Parent.Parent.Parent.Misc.FayeUtility)
 
 type SpecialThread = {
@@ -4540,7 +4638,7 @@ return function (Instance: Types.FayeInstance,Index, SpecialThread: SpecialThrea
         end
         Utility.AddToThread(EqThread,Delete)
     end
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX163"><Properties><string name="Name">CompileState</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.Parent.Parent.FayeTypes)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX183"><Properties><string name="Name">CompileState</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.Parent.Parent.FayeTypes)
 local Utility = require(script.Parent.Parent.Parent.Misc.FayeUtility)
 
 local firsttxt = "is_first123"
@@ -4652,7 +4750,7 @@ return function (Instance: Types.FayeInstance,Index, State: Types.Value,Compile:
         EqThread = CurrentPos or EqThread;
     end
     Utility.AddToThread(EqThread,Delete)
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX164"><Properties><string name="Name">CompileValue</string><ProtectedString name="Source"><![CDATA[local ValueClasses = require(script.Parent.Parent.Parent.Misc.ValueClasses)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX184"><Properties><string name="Name">CompileValue</string><ProtectedString name="Source"><![CDATA[local ValueClasses = require(script.Parent.Parent.Parent.Misc.ValueClasses)
 local Types = require(script.Parent.Parent.Parent.FayeTypes)
 local Utility = require(script.Parent.Parent.Parent.Misc.FayeUtility)
 
@@ -4726,7 +4824,7 @@ return function (Entity: Types.FayeInstance, Index: any, Value: Types.Value)
         Utility.AddToThread(Thread,clean)
     end
     Utility.AddToEntity(Entity,clean)
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX165"><Properties><string name="Name">GetSignal</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.Parent.Parent.FayeTypes)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX185"><Properties><string name="Name">GetSignal</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.Parent.Parent.FayeTypes)
 local repeatedCompile = require(script.Parent.repeatedCompile)
 local tins = table.insert
 local Utility = require(script.Parent.Parent.Parent.Misc.FayeUtility)
@@ -4749,7 +4847,7 @@ return function (Entity: Types.FayeInstance, Index: any, Value: Types.Value,Comp
         Utility.Connect(Signal,func,Thread)
     end
     Signal = nil;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX166"><Properties><string name="Name">repeatedCompile</string><ProtectedString name="Source"><![CDATA[local tof = typeof
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX186"><Properties><string name="Name">repeatedCompile</string><ProtectedString name="Source"><![CDATA[local tof = typeof
 local Types = require(script.Parent.Parent.Parent.FayeTypes)
 local numbertxt,RBXScriptSignaltxt,tabletxt = "number","RBXScriptSignal","table"
 return function (Index: number,Ret: any,Ret2: any, Compile: () -> (), Entity: any)
@@ -4764,7 +4862,7 @@ return function (Index: number,Ret: any,Ret2: any, Compile: () -> (), Entity: an
 			end
 		end
 	end
-end]]></ProtectedString></Properties></Item></Item></Item><Item class="ModuleScript" referent="RBX167"><Properties><string name="Name">Configure</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+end]]></ProtectedString></Properties></Item></Item></Item><Item class="ModuleScript" referent="RBX187"><Properties><string name="Name">Configure</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local ValueClasses = require(script.Parent.Misc.ValueClasses)
 
 local tins = table.insert
@@ -4833,7 +4931,7 @@ return function(Entity: any, Thread: { Add: (self: {}, Entity: any) -> () }?): (
 		end
 	end
 end
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX168"><Properties><string name="Name">Create</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX188"><Properties><string name="Name">Create</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local Defaults = require(script.Defaults)
 local tins = table.insert
 local tof = typeof
@@ -4895,7 +4993,7 @@ return function(ClassName: Types.CreatableClassName | string, Thread: CreateThre
 		end
 	end
 end
-]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX169"><Properties><string name="Name">Defaults</string><ProtectedString name="Source"><![CDATA[local m = {
+]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX189"><Properties><string name="Name">Defaults</string><ProtectedString name="Source"><![CDATA[local m = {
     Frame = function(Instance)
         Instance.BackgroundColor3 = Color3.new(1,1,1);
         Instance.Size = UDim2.fromOffset(100,100);
@@ -4940,7 +5038,7 @@ m.ViewportFrame = m.Frame;
 m.ImageLabel = m.Frame
 m.ImageButton = m.Frame
 m.CanvasGroup = m.Frame
-return m]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX170"><Properties><string name="Name">DelayProperty</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+return m]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX190"><Properties><string name="Name">DelayProperty</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local Utility = require(script.Parent.Misc.FayeUtility)
 
 --[=[
@@ -4967,7 +5065,7 @@ return function(Props: Types.Properties | any,Time: number,From: any,Thread: Typ
     end
     return new;
 end
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX171"><Properties><string name="Name">DelayValue</string><ProtectedString name="Source"><![CDATA[--[=[
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX191"><Properties><string name="Name">DelayValue</string><ProtectedString name="Source"><![CDATA[--[=[
     @class DelayValue
     A class that represents a value with a delay and threading.
 ]=]
@@ -5218,7 +5316,7 @@ return function(Value: Types.Value, Time: number, Thread: Types.Thread)
     end
     return new;
 end
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX172"><Properties><string name="Name">Do</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX192"><Properties><string name="Name">Do</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local typetxt = "State";
 --[=[
     @method Do
@@ -5230,7 +5328,7 @@ local typetxt = "State";
 return function(Function: (Grab: any,Thread: Types.Thread,Entity: Instance?) -> any)
     local new = {Func = Function, __type = typetxt};
     return new;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX173"><Properties><string name="Name">FayeTypes</string><ProtectedString name="Source"><![CDATA[export type Value = {
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX193"><Properties><string name="Name">FayeTypes</string><ProtectedString name="Source"><![CDATA[export type Value = {
 	__type: string;
     Set: (self: Value, Value: any,signalIsBasic: boolean?) -> any;
     Get: (self: Value) -> any;
@@ -5973,7 +6071,7 @@ ResetOnSpawn: any;
 	OutlineColor: any,
 	OutlineTransparency: any,
 }
-return nil;]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX174"><Properties><string name="Name">GetSignal</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+return nil;]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX194"><Properties><string name="Name">GetSignal</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 --[=[
     @method GetSignal
     @within Thread
@@ -5986,7 +6084,7 @@ local typetxt = script.Name;
 return function (Method: string,Index: string, RunOnInitialization: boolean?, Thread: Types.Thread?)
     if Method == nil or Index == nil then return end;
     return {Method = Method,Index = Index,RunOnInitialization = RunOnInitialization,Thread = Thread, __type = typetxt};
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX175"><Properties><string name="Name">Info</string><ProtectedString name="Source"><![CDATA[
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX195"><Properties><string name="Name">Info</string><ProtectedString name="Source"><![CDATA[
 local ThreadType = require(script.Parent.FayeTypes)
 
 --[=[
@@ -6013,7 +6111,7 @@ return function(Time: number?,EasingStyle: Enum.EasingStyle?,EasingDirection: En
     };
     return new :: ThreadType.Info
 end
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX176"><Properties><string name="Name">InstanceAttributeSync</string><ProtectedString name="Source"><![CDATA[local ValueBase = require(script.Parent.Misc.ValueBase);
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX196"><Properties><string name="Name">InstanceAttributeSync</string><ProtectedString name="Source"><![CDATA[local ValueBase = require(script.Parent.Misc.ValueBase);
 local Signal = require(script.Parent.Packages.simplesignal);
 local Types = require(script.Parent.FayeTypes)
 local Utility = require(script.Parent.Misc.FayeUtility)
@@ -6038,7 +6136,7 @@ return function (Entity: Instance, Property: string, Thread: Types.Thread?)
     new:ReCalibrate(Entity,Property)
     Counter += 1;
     return new;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX177"><Properties><string name="Name">InstancePropertySync</string><ProtectedString name="Source"><![CDATA[local ValueBase = require(script.Parent.Misc.ValueBase);
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX197"><Properties><string name="Name">InstancePropertySync</string><ProtectedString name="Source"><![CDATA[local ValueBase = require(script.Parent.Misc.ValueBase);
 local Signal = require(script.Parent.Packages.simplesignal);
 local Types = require(script.Parent.FayeTypes)
 local Utility = require(script.Parent.Misc.FayeUtility)
@@ -6062,7 +6160,7 @@ return function (Entity: Instance, Property: string, Thread: Types.Thread?)
     new:ReCalibrate(Entity,Property)
     Counter += 1;
     return new;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX178"><Properties><string name="Name">Iterate</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX198"><Properties><string name="Name">Iterate</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local typetxt = script.Name;
 --[=[
     @method Iterate
@@ -6080,7 +6178,7 @@ return function(Tab: any,Func: (Index: any,Value: any,Thread: Types.Thread?,Enti
     }
     
     return Iterate;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX179"><Properties><string name="Name">Lerp</string><ProtectedString name="Source"><![CDATA[local FayeUtility = require(script.Parent.Misc.FayeUtility)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX199"><Properties><string name="Name">Lerp</string><ProtectedString name="Source"><![CDATA[local FayeUtility = require(script.Parent.Misc.FayeUtility)
 local FayeTypes = require(script.Parent.FayeTypes)
 local LerpPlayer = require(script.Parent.Compile.Compilers.CompileLerp.LerpPlayer)
 
@@ -6123,7 +6221,7 @@ return function(To: any, Factor: number?, From: any?, Thread: FayeTypes.Thread?)
     end
     return new
 end
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX180"><Properties><string name="Name">Listener</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Misc.FayeUtility)
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX200"><Properties><string name="Name">Listener</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Misc.FayeUtility)
 local Types = require(script.Parent.FayeTypes)
 --[=[
     @method Listener
@@ -6148,7 +6246,7 @@ return function(Entity: any, Event: any,Function: (...any) -> (),Thread: Types.T
         end
     end
 end
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX181"><Properties><string name="Name">LoadAnimation</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX201"><Properties><string name="Name">LoadAnimation</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local Storage = require(script.Parent.Compile.Compilers.CompileAnimations.Player.AnimatorStorage)
 local OverlapFixer = require(script.Parent.Compile.Compilers.CompileAnimations.Player.OverlapFixer)
 local AnimPlayer = require(script.Parent.Compile.Compilers.CompileAnimations.Player)
@@ -6345,7 +6443,7 @@ return function(Entity: Instance,Goals: Types.Properties,Info: (Types.Info | Typ
         Utility.AddToThread(Thread,Animation)
     end
     return Animation
-end]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX182"><Properties><string name="Name">Misc</string></Properties><Item class="ModuleScript" referent="RBX183"><Properties><string name="Name">CleanPortion</string><ProtectedString name="Source"><![CDATA[local tof = typeof
+end]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX202"><Properties><string name="Name">Misc</string></Properties><Item class="ModuleScript" referent="RBX203"><Properties><string name="Name">CleanPortion</string><ProtectedString name="Source"><![CDATA[local tof = typeof
 local destroytxt,tabletxt,cleantxt,instancetxt,functiontxt,rbxlscripttxt,threadtxt = "Destroy","table","Clean","Instance","function","RBXScriptConnection","thread"
 return function (Scope: any?,Count: number?)
     for k = Count or #Scope, 1, -1 do
@@ -6371,7 +6469,7 @@ return function (Scope: any?,Count: number?)
             task.cancel(v)
         end
     end
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX184"><Properties><string name="Name">FayeInstance</string><ProtectedString name="Source"><![CDATA[local ValueClasses = require(script.Parent.Parent.Misc.ValueClasses)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX204"><Properties><string name="Name">FayeInstance</string><ProtectedString name="Source"><![CDATA[local ValueClasses = require(script.Parent.Parent.Misc.ValueClasses)
 local Compilers = require(script.Parent.Parent.Compile.Compilers)
 local Compile = require(script.Parent.Parent.Compile)
 local Clean = require(script.Parent.Parent.Clean)
@@ -6786,7 +6884,7 @@ local scriptName = script.Name
 function mt.__tostring()
 	return scriptName;
 end
-return mt]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX185"><Properties><string name="Name">FayeUtility</string><ProtectedString name="Source"><![CDATA[local m = {tof = typeof,max = math.max, tr = table.remove, tf = table.find, tins = table.insert,tc = table.clear,
+return mt]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX205"><Properties><string name="Name">FayeUtility</string><ProtectedString name="Source"><![CDATA[local m = {tof = typeof,max = math.max, tr = table.remove, tf = table.find, tins = table.insert,tc = table.clear,
 
 tabletxt = "table",numbertxt = "number",instanceTxt = "Instance",valueBaseTxt = "ValueBase",functiontxt = "function"}
 local Types = require(script.Parent.Parent.FayeTypes)
@@ -6890,7 +6988,7 @@ function m.GetValue(Info: Types.Value)
         return Info
     end
 end
-return m;]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX186"><Properties><string name="Name">PropertyActions</string><ProtectedString name="Source"><![CDATA[Prop = {
+return m;]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX206"><Properties><string name="Name">PropertyActions</string><ProtectedString name="Source"><![CDATA[Prop = {
     Add = function(Entity,Property,Am)
         Entity[Property] += Am;
     end;
@@ -6924,7 +7022,7 @@ local m  = {
         number = Prop;Vector3 = Prop;Vector2 = Prop;UDim2 = Prop;UDim = Prop;string = StringProp
     };
 }
-return m;]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX187"><Properties><string name="Name">TypeActions</string><ProtectedString name="Source"><![CDATA[local tins,tf,tr = table.insert,table.find,table.remove
+return m;]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX207"><Properties><string name="Name">TypeActions</string><ProtectedString name="Source"><![CDATA[local tins,tf,tr = table.insert,table.find,table.remove
 local function getIndex(tab, value)
     for k, v in pairs(tab) do
         if value == v then
@@ -6997,7 +7095,7 @@ return {
             end
         end
     }
-}]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX188"><Properties><string name="Name">UseCompile</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.FayeUtility);
+}]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX208"><Properties><string name="Name">UseCompile</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.FayeUtility);
 local Types = require(script.Parent.Parent.FayeTypes)
 local Compile = require(script.Parent.Parent.Compile)
 return function (res1: any,res2: any,Entity: Types.FayeInstance, Thread: Types.Thread?)
@@ -7013,7 +7111,7 @@ return function (res1: any,res2: any,Entity: Types.FayeInstance, Thread: Types.T
 	end;
 
 	NewCompile = nil;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX189"><Properties><string name="Name">UseCompilePassRecursiveness</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.FayeUtility);
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX209"><Properties><string name="Name">UseCompilePassRecursiveness</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.FayeUtility);
 local Types = require(script.Parent.Parent.FayeTypes)
 
 return function (Compile: any,  res1: any,res2: any,Entity: Types.FayeInstance, Thread: Types.Thread)
@@ -7029,7 +7127,7 @@ return function (Compile: any,  res1: any,res2: any,Entity: Types.FayeInstance, 
 	end;
 
 	NewCompile = nil;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX190"><Properties><string name="Name">ValueBase</string><ProtectedString name="Source"><![CDATA[local m = {};
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX210"><Properties><string name="Name">ValueBase</string><ProtectedString name="Source"><![CDATA[local m = {};
 m.__index = m;
 local Utility = require(script.Parent.FayeUtility);
 local Actions = require(script.Parent.TypeActions)
@@ -7295,11 +7393,11 @@ function m:Destroy()
 
 end
 
-return m;]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX191"><Properties><string name="Name">ValueClasses</string><ProtectedString name="Source"><![CDATA[return {
+return m;]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX211"><Properties><string name="Name">ValueClasses</string><ProtectedString name="Source"><![CDATA[return {
     Value = true;
     InstancePropertySync = true;
     DelayValue = true;
-}]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX192"><Properties><string name="Name">ModifyAnimation</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+}]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX212"><Properties><string name="Name">ModifyAnimation</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 --[=[
     @method ModifyAnimation
     @within Thread
@@ -7315,7 +7413,7 @@ return function (Animaiton: {[any]: any},Modifications: Types.AnimationModificat
     Animaiton.FirstGoal = Modifications.FirstGoal;
     Animaiton.FirstInfo = Modifications.FirstInfo;
     Animaiton.FirstDelayTime = Modifications.FirstDelayTime;
-end]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX193"><Properties><string name="Name">Packages</string></Properties><Item class="ModuleScript" referent="RBX194"><Properties><string name="Name">simplesignal</string><ProtectedString name="Source"><![CDATA[local mt = {}
+end]]></ProtectedString></Properties></Item><Item class="Folder" referent="RBX213"><Properties><string name="Name">Packages</string></Properties><Item class="ModuleScript" referent="RBX214"><Properties><string name="Name">simplesignal</string><ProtectedString name="Source"><![CDATA[local mt = {}
 mt.__index = mt;
 local st = "Simple Signal"
 mt.__tostring = function()
@@ -7516,7 +7614,7 @@ return {
     new = function() : Signal
         return setmetatable({},mt) :: any
     end
-}]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX195"><Properties><string name="Name">Reactive</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Misc.FayeUtility)
+}]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX215"><Properties><string name="Name">Reactive</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Misc.FayeUtility)
 local Types = require(script.Parent.FayeTypes);
 --[=[
     @method Reactive
@@ -7581,7 +7679,7 @@ return function (func: (Grab: (Value: Instance | Types.Value) -> any) -> (),Thre
     else
         return Delete()
     end
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX196"><Properties><string name="Name">SetTo</string><ProtectedString name="Source"><![CDATA[--[=[
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX216"><Properties><string name="Name">SetTo</string><ProtectedString name="Source"><![CDATA[--[=[
     @method SetTo
     @within Thread
     @param Value any
@@ -7602,7 +7700,7 @@ return function(Value: any,Thread: types.Thread?) : any
         Utility.AddToThread(Thread,new)
     end
     return new;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX197"><Properties><string name="Name">Signal</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX217"><Properties><string name="Name">Signal</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local typetxt = script.Name;
 local Utility = require(script.Parent.Misc.FayeUtility)
 local Runner = require(script.Runner)
@@ -7624,7 +7722,7 @@ return function(Connections: RBXScriptSignal | {RBXScriptSignal},func: (...any) 
         Utility.AddToThread(Thread,new)
     end
     return new;
-end]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX198"><Properties><string name="Name">Runner</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Parent.Misc.FayeUtility)
+end]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX218"><Properties><string name="Name">Runner</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Parent.Misc.FayeUtility)
 local Compile = require(script.Parent.Parent.Compile)
 local connecttxt = "Connect"
 return function (new: {[any]: any}, Connections: RBXScriptSignal | {RBXScriptSignal}, func: (...any) -> () )
@@ -7681,7 +7779,7 @@ return function (new: {[any]: any}, Connections: RBXScriptSignal | {RBXScriptSig
             new.Connections.Count += 1;
         end
     end
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX199"><Properties><string name="Name">SignalMetatable</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Parent.Misc.FayeUtility)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX219"><Properties><string name="Name">SignalMetatable</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Parent.Misc.FayeUtility)
 local mt = {};
 mt.__index = mt;
 
@@ -7713,7 +7811,7 @@ mt.__tostring = function()
     return typetxt;
 end
 
-return mt;]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX200"><Properties><string name="Name">SignalState</string><ProtectedString name="Source"><![CDATA[local Signal = script.Parent.Signal
+return mt;]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX220"><Properties><string name="Name">SignalState</string><ProtectedString name="Source"><![CDATA[local Signal = script.Parent.Signal
 local Types = require(script.Parent.FayeTypes)
 local typetxt = 'Signal';
 local Utility = require(script.Parent.Misc.FayeUtility)
@@ -7738,7 +7836,7 @@ return function(Connections: RBXScriptSignal | {RBXScriptSignal},func: (...any) 
         Utility.AddToThread(Thread,new)
     end
     return new;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX201"><Properties><string name="Name">Space</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX221"><Properties><string name="Name">Space</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local Utility = require(script.Parent.Misc.FayeUtility)
 --[=[
     @class Space
@@ -7976,7 +8074,7 @@ return function(func: (...any) -> (),Thread: Types.Thread)
     end
     setmetatable(m,mt)
     return m;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX202"><Properties><string name="Name">SpecialThread</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX222"><Properties><string name="Name">SpecialThread</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local typetxt = script.Name;
 --[=[
     @method SpecialThread
@@ -7989,7 +8087,7 @@ local typetxt = script.Name;
 return function (func: (Thread: Types.Thread, Entity: Instance) -> (),Params: (Types.SpecialThreadParams | number)? )
     if func == nil then return end;
     return {__type = typetxt,func = func,Params = Params}
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX203"><Properties><string name="Name">SpringInfo</string><ProtectedString name="Source"><![CDATA[local OtherTypes = require(script.Parent.FayeTypes)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX223"><Properties><string name="Name">SpringInfo</string><ProtectedString name="Source"><![CDATA[local OtherTypes = require(script.Parent.FayeTypes)
 
 --[=[
     @function SpringInfo
@@ -8015,7 +8113,7 @@ return function(Time: number?,Frequency: number?,Damping: number?, RepeatCount: 
     };
     return new :: OtherTypes.SpringInfo
 end
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX204"><Properties><string name="Name">State</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX224"><Properties><string name="Name">State</string><ProtectedString name="Source"><![CDATA[local Types = require(script.Parent.FayeTypes)
 local typetxt = script.Name;
 
 --[=[
@@ -8029,7 +8127,7 @@ local typetxt = script.Name;
 return function(Function: (Grab: any,Thread: Types.Thread,Entity: Instance?) -> ())
     local new = {Func = Function, __type = typetxt,IsState = true};
     return new;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX205"><Properties><string name="Name">Value</string><ProtectedString name="Source"><![CDATA[local ValueBase = require(script.Parent.Misc.ValueBase);
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX225"><Properties><string name="Name">Value</string><ProtectedString name="Source"><![CDATA[local ValueBase = require(script.Parent.Misc.ValueBase);
 local Signal = require(script.Parent.Packages.simplesignal);
 local Types = require(script.Parent.FayeTypes)
 local Utility = require(script.Parent.Misc.FayeUtility)
@@ -8054,7 +8152,7 @@ return function (Initial: any,Thread: Types.Thread?)
     end
     Counter += 1;
     return new;
-end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX206"><Properties><string name="Name">YieldSafe</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Misc.FayeUtility)
+end]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX226"><Properties><string name="Name">YieldSafe</string><ProtectedString name="Source"><![CDATA[local Utility = require(script.Parent.Misc.FayeUtility)
 local Types = require(script.Parent.FayeTypes)
 
 local typetxt = script.Name;
@@ -8074,7 +8172,7 @@ return function (func: () -> (),DelayTime: number?,Thread: Types.Thread)
         Utility.AddToThread(Thread,new)
     end
     return new;
-end]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX207"><Properties><string name="Name">Trove</string><ProtectedString name="Source"><![CDATA[--!strict
+end]]></ProtectedString></Properties></Item></Item><Item class="ModuleScript" referent="RBX227"><Properties><string name="Name">Trove</string><ProtectedString name="Source"><![CDATA[--!strict
 
 local RunService = game:GetService("RunService")
 
