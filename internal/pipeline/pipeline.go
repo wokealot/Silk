@@ -206,6 +206,7 @@ type Run struct {
 	ended    time.Time
 	gate     chan struct{}
 	finished bool
+	savedAt  time.Time
 	done     chan struct{}
 }
 
@@ -243,8 +244,32 @@ func Start(ctx context.Context, api API, st *store.Store, cfg Config) *Run {
 		r.byID[id] = it
 	}
 
+	r.saveActive(true)
 	go r.run()
 	return r
+}
+
+func (r *Run) saveActive(force bool) {
+	r.mu.Lock()
+	if r.finished || (!force && time.Since(r.savedAt) < 2*time.Second) {
+		r.mu.Unlock()
+		return
+	}
+	r.savedAt = time.Now()
+	a := store.ActiveRun{ID: r.ID, AssetType: r.cfg.AssetType, CreatorType: r.cfg.CreatorType, CreatorID: r.cfg.CreatorID, UserID: r.cfg.UserID, PlaceID: r.cfg.PlaceID, PlaceIDs: r.cfg.PlaceIDs, Started: r.started}
+	for _, it := range r.items {
+		if !it.terminal() {
+			a.Remaining = append(a.Remaining, it.ID)
+		}
+	}
+	r.mu.Unlock()
+
+	if len(a.Remaining) == 0 {
+		return
+	}
+	if err := r.st.SaveActive(a); err != nil {
+		r.log("warn", "could not save run progress: "+err.Error())
+	}
 }
 
 func (r *Run) Done() <-chan struct{} { return r.done }
@@ -341,6 +366,7 @@ func (r *Run) end(it *item, s State, reason string, newID int64) bool {
 	s2 := r.snapshotLocked()
 	r.mu.Unlock()
 
+	r.saveActive(false)
 	it.cancel()
 	r.emit(Event{Kind: "item", Item: &cp})
 	r.emit(Event{Kind: "run", Run: &s2})
@@ -987,6 +1013,7 @@ func (r *Run) finish() {
 	if err := r.st.SaveRun(rec); err != nil {
 		r.log("warn", "could not save run history: "+err.Error())
 	}
+	r.st.ClearActive()
 	r.cancel()
 	close(r.done)
 }

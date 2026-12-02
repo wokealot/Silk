@@ -59,12 +59,19 @@ type stateView struct {
 	Items     []pipeline.Item       `json:"items"`
 	Quota     *quotaView            `json:"quota"`
 
-	PluginInstalled bool     `json:"pluginInstalled"`
-	PluginSeen      bool     `json:"pluginSeen"`
-	PluginsDir      string   `json:"pluginsDir"`
-	Avatar          string   `json:"avatar"`
-	Update          *release `json:"update"`
-	Latest          string   `json:"latest"`
+	PluginInstalled bool        `json:"pluginInstalled"`
+	PluginSeen      bool        `json:"pluginSeen"`
+	PluginsDir      string      `json:"pluginsDir"`
+	Avatar          string      `json:"avatar"`
+	Update          *release    `json:"update"`
+	Latest          string      `json:"latest"`
+	Resume          *resumeView `json:"resume"`
+}
+
+type resumeView struct {
+	AssetType string    `json:"assetType"`
+	Remaining int       `json:"remaining"`
+	Started   time.Time `json:"started"`
 }
 
 func readJSON(r *http.Request, v any) error {
@@ -130,6 +137,23 @@ func (a *App) routes(mux *http.ServeMux) {
 	api.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		go a.checkUpdate()
+	})
+	api.HandleFunc("POST /api/resume", func(w http.ResponseWriter, r *http.Request) {
+		act, ok := a.st.LoadActive()
+		if !ok {
+			fail(w, http.StatusNotFound, "there's no run to resume")
+			return
+		}
+		if _, err := a.srv.Resume(act); err != nil {
+			fail(w, http.StatusConflict, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	api.HandleFunc("POST /api/resume/discard", func(w http.ResponseWriter, r *http.Request) {
+		a.st.ClearActive()
+		w.WriteHeader(http.StatusNoContent)
+		go a.broadcastState()
 	})
 	api.HandleFunc("POST /api/forget", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.st.ForgetIDs(); err != nil {
@@ -237,6 +261,9 @@ func (a *App) snapshot() stateView {
 	v.PluginInstalled = pluginPresent(v.PluginsDir)
 	v.PluginSeen = a.srv.PluginSeen()
 	v.Avatar = a.avatar(v.User.ID)
+	if act, ok := a.st.LoadActive(); ok && act.UserID == v.User.ID && !a.running() {
+		v.Resume = &resumeView{AssetType: act.AssetType, Remaining: len(act.Remaining), Started: act.Started}
+	}
 	a.mu.Lock()
 	v.Latest = a.latest.Tag
 	if newerVersion(a.latest.Tag, version) {
@@ -302,12 +329,29 @@ func (a *App) viewer(delta int) {
 	}
 }
 
+func quitDue(everSeen bool, viewers int, lastSeen time.Time, grace time.Duration, running bool) bool {
+	return everSeen && viewers == 0 && time.Since(lastSeen) > grace && !running
+}
+
+func (a *App) running() bool {
+	run := a.srv.Current()
+	if run == nil {
+		return false
+	}
+	select {
+	case <-run.Done():
+		return false
+	default:
+		return true
+	}
+}
+
 func (a *App) watchViewers(grace time.Duration) {
 	for range time.Tick(time.Second) {
 		a.mu.Lock()
-		gone := a.everSeen && a.viewers == 0 && time.Since(a.lastSeen) > grace
+		everSeen, viewers, lastSeen := a.everSeen, a.viewers, a.lastSeen
 		a.mu.Unlock()
-		if gone {
+		if quitDue(everSeen, viewers, lastSeen, grace, a.running()) {
 			a.quit()
 			return
 		}

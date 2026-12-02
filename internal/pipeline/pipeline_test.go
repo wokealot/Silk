@@ -584,3 +584,29 @@ func TestResultsFailedIDs(t *testing.T) {
 		t.Fatalf("failed %v", ids)
 	}
 }
+
+func TestRunKeepsActiveFileUntilItFinishes(t *testing.T) {
+	f := newFake()
+	release := make(chan struct{})
+	for _, id := range []int64{1000000001, 1000000002} {
+		f.info[id] = roblox.AssetInfo{ID: id, Name: "a", TypeID: 24, CreatorType: "User", CreatorID: 77}
+	}
+	f.create = func(roblox.CreateRequest) (roblox.Operation, error) {
+		<-release
+		return roblox.Operation{}, roblox.ErrQuota
+	}
+	st := openStore(t)
+	c := cfg(1000000001, 1000000002)
+	c.UserID = 5
+	r := Start(context.Background(), f, st, c)
+
+	a, ok := st.LoadActive()
+	if !ok || a.ID != r.ID || len(a.Remaining) != 2 || a.UserID != 5 || a.AssetType != c.AssetType {
+		t.Fatalf("active %+v %v", a, ok)
+	}
+	close(release)
+	wait(t, r)
+	if _, ok := st.LoadActive(); ok {
+		t.Fatal("active file left behind after the run finished")
+	}
+}

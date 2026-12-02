@@ -268,3 +268,22 @@ type failing struct{ fake }
 func (f *failing) CreateAsset(ctx context.Context, key string, r roblox.CreateRequest) (roblox.Operation, error) {
 	return roblox.Operation{}, fmt.Errorf("boom")
 }
+
+func TestResumeStartsRunWithRemainingIDs(t *testing.T) {
+	s, _ := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "k"})
+	run, err := s.Resume(store.ActiveRun{ID: "old", AssetType: "Animation", CreatorType: "User", CreatorID: 77, UserID: 77, PlaceID: 5, Remaining: []int64{1000000001, 1000000002}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Current() != run || len(run.Items()) != 2 {
+		t.Fatalf("resumed run has %d items", len(run.Items()))
+	}
+	<-run.Done()
+}
+
+func TestResumeRefusesAnotherAccount(t *testing.T) {
+	s, _ := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "k"})
+	if _, err := s.Resume(store.ActiveRun{ID: "old", AssetType: "Animation", UserID: 999, Remaining: []int64{1000000001}}); err == nil {
+		t.Fatal("resumed a run that belongs to another account")
+	}
+}

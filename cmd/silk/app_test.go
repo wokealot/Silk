@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wokealot/Silk/internal/roblox"
 	"github.com/wokealot/Silk/internal/server"
@@ -56,5 +57,21 @@ func TestFailedPluginRequestsAreLogged(t *testing.T) {
 		}
 	default:
 		t.Fatal("failed plugin request was not logged")
+	}
+}
+
+func TestQuitWaitsForARunningRun(t *testing.T) {
+	long := time.Now().Add(-time.Minute)
+	if quitDue(true, 0, long, 8*time.Second, true) {
+		t.Fatal("quit while a run was still going")
+	}
+	if !quitDue(true, 0, long, 8*time.Second, false) {
+		t.Fatal("didn't quit after the window closed and nothing was running")
+	}
+	if quitDue(true, 1, long, 8*time.Second, false) {
+		t.Fatal("quit with a window open")
+	}
+	if quitDue(false, 0, long, 8*time.Second, false) {
+		t.Fatal("quit before the window ever connected")
 	}
 }

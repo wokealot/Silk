@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -177,6 +178,49 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		go s.OnRun(run)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"id": run.ID})
+}
+
+func (s *Server) Resume(a store.ActiveRun) (*pipeline.Run, error) {
+	u := s.user()
+	if u.ID == 0 || u.ID != a.UserID {
+		return nil, errors.New("that run belongs to a different Roblox account")
+	}
+	set, err := s.st.LoadSettings()
+	if err != nil || set.UserKey == "" {
+		return nil, errors.New("add your API key in Silk settings")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur != nil {
+		select {
+		case <-s.cur.Done():
+		default:
+			return nil, errors.New("Silk is already reuploading")
+		}
+	}
+
+	creatorType, creatorID := a.CreatorType, a.CreatorID
+	if creatorType == "" {
+		creatorType, creatorID = "User", u.ID
+	}
+	run := pipeline.Start(context.Background(), s.api, s.st, pipeline.Config{
+		AssetType:   a.AssetType,
+		IDs:         a.Remaining,
+		PlaceID:     a.PlaceID,
+		PlaceIDs:    a.PlaceIDs,
+		CreatorType: creatorType,
+		CreatorID:   creatorID,
+		UserID:      u.ID,
+		Key:         set.UserKey,
+		Limits:      s.Limits,
+	})
+	s.cur = run
+	s.runs[run.ID] = run
+	if s.OnRun != nil {
+		go s.OnRun(run)
+	}
+	return run, nil
 }
 
 func (s *Server) check(w http.ResponseWriter, r *http.Request) {
