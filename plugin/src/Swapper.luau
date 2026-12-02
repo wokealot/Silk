@@ -24,8 +24,33 @@ local function SwapMeshPart(Part : MeshPart, NewId : number)
 	Temp:Destroy()
 end
 
+local function SwapContent(Item : Instance, Name : string, Value : Content, OldId : number, NewId : number)
+	local Uri = Value.Uri
+	if not Uri or not string.find(Uri, Digits(OldId), 1, true) then
+		return
+	end
+
+	if Item:IsA("MeshPart") and Name == "MeshContent" then
+		SwapMeshPart(Item, NewId)
+		return
+	end
+
+	(Item :: any)[Name] = Content.fromUri(ReplaceToken(Uri, OldId, NewId))
+end
+
 local function SwapProperty(Item : Instance, Name : string, OldId : number, NewId : number)
-	local Value = (Item :: any)[Name]
+	local Ok, Value = pcall(function()
+		return (Item :: any)[Name]
+	end)
+	if not Ok then
+		return
+	end
+
+	if typeof(Value) == "Content" then
+		SwapContent(Item, Name, Value, OldId, NewId)
+		return
+	end
+
 	if typeof(Value) == "number" then
 		if Value == OldId then
 			(Item :: any)[Name] = NewId
@@ -49,6 +74,11 @@ local function SwapInstance(Item : Instance, AssetType : string, OldId : number,
 	local Names = Properties[AssetType][Item.ClassName]
 	if Names then
 		for _, Name in Names do
+			if string.sub(Name, -7) == "Content" then
+				pcall(SwapProperty, Item, Name, OldId, NewId)
+				continue
+			end
+
 			SwapProperty(Item, Name, OldId, NewId)
 		end
 		return

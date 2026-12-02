@@ -50,7 +50,8 @@ local function PropertyIds(Item : Instance, Names : { string }): { number }
 		local Ok, Value = pcall(function()
 			return (Item :: any)[Name]
 		end)
-		local Id = if not Ok then nil elseif typeof(Value) == "number" then NumberId(Value) elseif typeof(Value) == "string" then BestId(Value) else nil
+		local Text = if not Ok then nil elseif typeof(Value) == "Content" then Value.Uri elseif typeof(Value) == "string" then Value else nil
+		local Id = if Ok and typeof(Value) == "number" then NumberId(Value) elseif Text then BestId(Text) else nil
 		if Id and not table.find(Ids, Id) then
 			table.insert(Ids, Id)
 		end

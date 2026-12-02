@@ -2916,9 +2916,6 @@
 				},
 				"Visible": {
 					"Bool": false
-				},
-				"ZIndex": {
-					"Int32": 5
 				}
 			},
 			"children": [

@@ -23,6 +23,7 @@ Plugin
 - Retry failed and Undo last run buttons.
 - Scans the place once in the background, so switching tabs is instant.
 - Clear messages when something's wrong, like HTTP requests being off or Silk not running, with details in the Output window.
+- Reads and writes Roblox's new Content properties (ImageContent, MeshContent and others), falling back to the old Id properties.
 - Mesh parts are swapped in place with ApplyMesh, so children, joints and properties are kept.
 - Removed the old theme system and the Discord links.
 

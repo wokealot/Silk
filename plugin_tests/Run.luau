@@ -13,25 +13,25 @@ return table.freeze({
 		Animation = { "AnimationId" },
 	},
 	Sound = {
-		Sound = { "SoundId" },
+		Sound = { "AudioContent", "SoundId" },
 	},
 	Mesh = {
-		MeshPart = { "MeshId" },
-		SpecialMesh = { "MeshId" },
-		FileMesh = { "MeshId" },
+		MeshPart = { "MeshContent", "MeshId" },
+		SpecialMesh = { "MeshContent", "MeshId" },
+		FileMesh = { "MeshContent", "MeshId" },
 		CharacterMesh = { "MeshId" },
 	},
 	Image = {
-		Decal = { "Texture" },
-		Texture = { "Texture" },
-		ImageLabel = { "Image" },
-		ImageButton = { "Image" },
-		ParticleEmitter = { "Texture" },
-		Beam = { "Texture" },
-		Trail = { "Texture" },
-		MeshPart = { "TextureID" },
-		SpecialMesh = { "TextureId" },
-		FileMesh = { "TextureId" },
+		Decal = { "ColorMapContent", "TextureContent", "Texture" },
+		Texture = { "ColorMapContent", "TextureContent", "Texture" },
+		ImageLabel = { "ImageContent", "Image" },
+		ImageButton = { "ImageContent", "Image" },
+		ParticleEmitter = { "TextureContent", "Texture" },
+		Beam = { "TextureContent", "Texture" },
+		Trail = { "TextureContent", "Texture" },
+		MeshPart = { "TextureContent", "TextureID" },
+		SpecialMesh = { "TextureContent", "TextureId" },
+		FileMesh = { "TextureContent", "TextureId" },
 		Sky = Sky,
 	},
 })
@@ -88,7 +88,8 @@ local function PropertyIds(Item : Instance, Names : { string }): { number }
 		local Ok, Value = pcall(function()
 			return (Item :: any)[Name]
 		end)
-		local Id = if not Ok then nil elseif typeof(Value) == "number" then NumberId(Value) elseif typeof(Value) == "string" then BestId(Value) else nil
+		local Text = if not Ok then nil elseif typeof(Value) == "Content" then Value.Uri elseif typeof(Value) == "string" then Value else nil
+		local Id = if Ok and typeof(Value) == "number" then NumberId(Value) elseif Text then BestId(Text) else nil
 		if Id and not table.find(Ids, Id) then
 			table.insert(Ids, Id)
 		end
@@ -273,8 +274,33 @@ local function SwapMeshPart(Part : MeshPart, NewId : number)
 	Temp:Destroy()
 end
 
+local function SwapContent(Item : Instance, Name : string, Value : Content, OldId : number, NewId : number)
+	local Uri = Value.Uri
+	if not Uri or not string.find(Uri, Digits(OldId), 1, true) then
+		return
+	end
+
+	if Item:IsA("MeshPart") and Name == "MeshContent" then
+		SwapMeshPart(Item, NewId)
+		return
+	end
+
+	(Item :: any)[Name] = Content.fromUri(ReplaceToken(Uri, OldId, NewId))
+end
+
 local function SwapProperty(Item : Instance, Name : string, OldId : number, NewId : number)
-	local Value = (Item :: any)[Name]
+	local Ok, Value = pcall(function()
+		return (Item :: any)[Name]
+	end)
+	if not Ok then
+		return
+	end
+
+	if typeof(Value) == "Content" then
+		SwapContent(Item, Name, Value, OldId, NewId)
+		return
+	end
+
 	if typeof(Value) == "number" then
 		if Value == OldId then
 			(Item :: any)[Name] = NewId
@@ -298,6 +324,11 @@ local function SwapInstance(Item : Instance, AssetType : string, OldId : number,
 	local Names = Properties[AssetType][Item.ClassName]
 	if Names then
 		for _, Name in Names do
+			if string.sub(Name, -7) == "Content" then
+				pcall(SwapProperty, Item, Name, OldId, NewId)
+				continue
+			end
+
 			SwapProperty(Item, Name, OldId, NewId)
 		end
 		return

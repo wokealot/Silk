@@ -16,6 +16,7 @@ local Button = Toolbar:CreateButton("Silk", "Open the Silk panel", "rbxassetid:/
 local Widget = plugin:CreateDockWidgetPluginGuiAsync("Silk", DockWidgetPluginGuiInfo.new(Enum.InitialDockState.Right, false, false, 330, 640, 300, 560))
 
 Widget.Title = "Silk"
+Widget.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 Widget.Name = "Silk"
 Button.ClickableWhenViewportHidden = true
 
