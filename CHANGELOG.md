@@ -6,6 +6,10 @@ App
 - New dashboard: uploads per type, a 30 day chart, your sound quota with the reset date, recent runs and all time totals.
 - Warns you when you're close to the monthly sound cap.
 - Runs that got cut off can be resumed from the dashboard.
+- Sounds that don't fit in your monthly quota wait on the dashboard, ready to upload once it resets.
+- Retry failed uploads straight from the app.
+- Windows notification when a run finishes while you're in another window.
+- One click updates from the button under the logo, and the version shows next to the name.
 - Closing the window during a run lets it finish first, then Silk quits.
 - Shows time left, and progress on the taskbar icon.
 - Failures say why in plain words, and when retrying won't help.
@@ -15,7 +19,9 @@ App
 Plugin
 - Reupload everything does animations, sounds, meshes and images in one go.
 - Pick who the uploads go to: the place owner, you, or one of your groups.
-- Asks before a run would go over your sound uploads, and can upload just what fits.
+- Asks before a run would go over your sound uploads, uploads what fits, and saves the rest in Silk for after the reset.
+- Undo reverts everything from the last reupload, including all four types from Reupload everything.
+- The panel's tab shows progress, so you can see it while it's docked behind another tab.
 - Shows time left while reuploading.
 - Show swapped lists every instance that got a new id. Click one to select it.
 

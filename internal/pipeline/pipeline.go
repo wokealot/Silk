@@ -1025,8 +1025,10 @@ func (r *Run) finish() {
 	r.emitRunLocked()
 	r.mu.Unlock()
 
-	if err := r.st.SaveRun(rec); err != nil {
-		r.log("warn", "could not save run history: "+err.Error())
+	if len(r.items) > 0 {
+		if err := r.st.SaveRun(rec); err != nil {
+			r.log("warn", "could not save run history: "+err.Error())
+		}
 	}
 	if len(waiting) > 0 && r.cfg.AssetType == "Sound" {
 		a := store.ActiveRun{ID: r.ID, AssetType: r.cfg.AssetType, CreatorType: r.cfg.CreatorType, CreatorID: r.cfg.CreatorID, UserID: r.cfg.UserID, PlaceID: r.cfg.PlaceID, PlaceIDs: r.cfg.PlaceIDs, Remaining: waiting, Started: r.started, Waiting: true}

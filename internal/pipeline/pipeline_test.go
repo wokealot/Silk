@@ -646,4 +646,7 @@ func TestOnlyDeferredSoundsAreSavedForLater(t *testing.T) {
 	if a, ok := st.LoadActive(); !ok || !a.Waiting || len(a.Remaining) != 2 {
 		t.Fatalf("active %+v ok=%v", a, ok)
 	}
+	if runs, _ := st.Runs(); len(runs) != 0 {
+		t.Fatalf("a run with nothing to upload shouldn't go in history, got %d", len(runs))
+	}
 }

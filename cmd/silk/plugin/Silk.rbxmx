@@ -817,7 +817,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local TargetKey = `Target{game.PlaceId}`
 	local Target = Thread:Value(Setting(Plugin, TargetKey, nil))
 	local FailedIds = Thread:Value({})
-	local LastPairs = Thread:Value({})
+	local Undoable = Thread:Value(0)
 	local Phase = Thread:Value({ Step = "", From = "" })
 
 	local function Creator(): (number, boolean)
@@ -1197,6 +1197,15 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Swapped:Set({})
 	end
 
+	type Entry = { Found: Scanner.Found, Kind: string, Pairs: { Swapper.Pair } }
+	local History: { Entry } = {}
+
+	local function Fresh()
+		ResetSwapped()
+		table.clear(History)
+		Undoable:Set(0)
+	end
+
 	local function Track(Found : Scanner.Found, Pairs : { Swapper.Pair })
 		for _, Pair in Pairs do
 			for _, Item in Found[Pair.OldId] or {} do
@@ -1208,7 +1217,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end
 	end
 
-	local function Begin(Found : Scanner.Found, Ids : { number }, Kind : string, OnDone : ((number) -> ())?)
+	local function Begin(Found : Scanner.Found, Ids : { number }, Kind : string, OnDone : ((number) -> ())?, Held : { number }?)
 		if Busy:Get() or Starting then
 			return
 		end
@@ -1235,6 +1244,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			isGroup = IsGroup,
 			placeIds = PlaceIds(),
 			pluginVersion = Version,
+			deferIds = Held or {},
 		})
 		Starting = false
 		Phase:Set({ Step = "", From = "" })
@@ -1245,20 +1255,32 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			return
 		end
 
+		local Waiting = if Held and #Held > 0 then ` {#Held} more sounds wait in Silk until your quota resets.` else ""
+		if #Ids == 0 then
+			Chain:Set("")
+			ProgressLabel:Set("Ready")
+			Message:Set(`Saved {#(Held or {})} sounds in Silk. Upload them from Silk's dashboard after your quota resets.`)
+			if OnDone then
+				OnDone(0)
+			end
+			return
+		end
+
 		Busy:Set(true)
 		FailedIds:Set({})
 		Progress:Set(0)
 		ProgressLabel:Set("Reuploading")
 		ProgressNumbers:Set(`0 / {#Ids}`)
-		Message:Set(`Sent {#Ids} ids to Silk. New ids are swapped in as they finish.`)
+		Message:Set(`Sent {#Ids} ids to Silk. New ids are swapped in as they finish.{Waiting}`)
 
+		local Record: Entry = { Found = Found, Kind = Kind, Pairs = {} }
+		table.insert(History, Record)
 		local Swaps = 0
 		local Samples = {}
 		Connection:Follow(RunIdOrReason, function(Update)
 			if #Update.Pairs > 0 then
-				local Kept = table.clone(LastPairs:Get())
-				table.move(Update.Pairs, 1, #Update.Pairs, #Kept + 1, Kept)
-				LastPairs:Set(Kept)
+				table.move(Update.Pairs, 1, #Update.Pairs, #Record.Pairs + 1, Record.Pairs)
+				Undoable:Set(Undoable:Get() + #Update.Pairs)
 
 				local Changed, Problems = Swapper.Swap(Found, Kind, Update.Pairs)
 				Swaps += Changed
@@ -1295,8 +1317,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			FailedIds:Set(Update.FailedIds)
 			ProgressLabel:Set(if Update.State == "Cancelled" then "Cancelled" else "Done")
 			Message:Set(if Update.Failed > 0
-				then `Updated {Swaps} instances. {Update.Failed} failed, Silk shows why.`
-				else `Updated {Swaps} instances.`)
+				then `Updated {Swaps} instances. {Update.Failed} failed, Silk shows why.{Waiting}`
+				else `Updated {Swaps} instances.{Waiting}`)
 
 			if Update.State == "Cancelled" then
 				Chain:Set("")
@@ -1314,17 +1336,16 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 	type Plan = { Found: Scanner.Found, Kind: string, Ids: { number }, Statuses: { [number]: string }, QuotaLeft: number?, Skipped: number }
 
-	local function Send(Current : Plan, Ids : { number }, OnDone : ((number) -> ())?)
-		if #Ids == 0 then
+	local function Send(Current : Plan, Ids : { number }, OnDone : ((number) -> ())?, Held : { number }?)
+		if #Ids == 0 and not (Held and #Held > 0) then
 			if OnDone then
 				OnDone(0)
 			end
 			return
 		end
 
-		LastPairs:Set({})
 		LastFound, LastKind = Current.Found, Current.Kind
-		Begin(Current.Found, Ids, Current.Kind, OnDone)
+		Begin(Current.Found, Ids, Current.Kind, OnDone, Held)
 		if Busy:Get() and Current.Skipped > 0 then
 			Message:Set(`Sent {#Ids} ids to Silk. Skipped {Current.Skipped} that are yours, not {Words[Current.Kind]}, or broken.`)
 		end
@@ -1338,8 +1359,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		return Count
 	end
 
-	local function Trim(Current : Plan): { number }
+	local function Trim(Current : Plan): ({ number }, { number })
 		local Kept = {}
+		local Held = {}
 		local Room = Current.QuotaLeft or 0
 		for _, Id in Current.Ids do
 			if Current.Statuses[Id] ~= "upload" then
@@ -1347,9 +1369,11 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			elseif Room > 0 then
 				Room -= 1
 				table.insert(Kept, Id)
+			else
+				table.insert(Held, Id)
 			end
 		end
-		return Kept
+		return Kept, Held
 	end
 
 	local function Launch(Current : Plan, OnDone : ((number) -> ())?)
@@ -1452,7 +1476,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			return
 		end
 
-		ResetSwapped()
+		Fresh()
 		Phase:Set({ Step = "Scanning", From = From })
 		ProgressLabel:Set("Scanning")
 		local Ok, Err = pcall(Prepare, Roots, AssetType:Get())
@@ -1469,7 +1493,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			return
 		end
 
-		ResetSwapped()
+		Fresh()
 		local Totals = {}
 
 		local function Step(Index : number)
@@ -1601,9 +1625,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			if Current.Mode == "Quota" then
 				local Left = Current.Plan.QuotaLeft
 				if Left == 0 then
-					return `This run has {Current.New} new sounds but you're out of sound uploads this month.`
+					return `This run has {Current.New} new sounds but you're out of sound uploads this month. Silk can keep them and upload them after your quota resets.`
 				end
-				return `This run has {Current.New} new sounds but you have {Left} uploads left this month. Silk can upload the first {Left}.`
+				return `This run has {Current.New} new sounds but you have {Left} uploads left this month. Silk uploads the first {Left} and keeps the other {Current.New - Left} for after your quota resets.`
 			end
 
 			if Current.Mode == "Swapped" then
@@ -1644,8 +1668,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			end
 
 			if Current.Mode == "Quota" then
-				local Count = #Trim(Current.Plan)
-				return if Count == 0 then "Nothing to upload" else `Upload {Count}`
+				local Kept = Trim(Current.Plan)
+				return if #Kept == 0 then "Save for after the reset" else `Upload {#Kept}`
 			end
 
 			if Current.Mode == "Swapped" then
@@ -1670,13 +1694,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			end
 
 			if Current.Mode == "Quota" then
-				local Ids = Trim(Current.Plan)
-				if #Ids == 0 then
-					return
-				end
-
+				local Ids, Held = Trim(Current.Plan)
 				Overlay:Set(nil)
-				Send(Current.Plan, Ids, Current.OnDone)
+				Send(Current.Plan, Ids, Current.OnDone, Held)
 				return
 			end
 
@@ -1686,7 +1706,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			end
 
 			Overlay:Set(nil)
-			ResetSwapped()
+			Fresh()
 			Launch({ Found = Current.Found, Kind = Current.Kind, Ids = Ids, Statuses = Current.Statuses, QuotaLeft = Current.QuotaLeft, Skipped = 0 })
 		end,
 	}
@@ -1834,24 +1854,29 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	Thread:Configure(Body.Retry.Stroke) { Color = Color("Line") }
 
 	local function Undo()
-		local Pairs = LastPairs:Get()
-		if Busy:Get() or #Pairs == 0 then
+		if Busy:Get() or Undoable:Get() == 0 then
 			return
 		end
 
-		LastPairs:Set({})
-		local Found = {}
-		local Reversed = {}
-		for _, Pair in Pairs do
-			Found[Pair.NewId] = LastFound[Pair.OldId]
-			table.insert(Reversed, { OldId = Pair.NewId, NewId = Pair.OldId })
+		local Changed = 0
+		for Index = #History, 1, -1 do
+			local Record = History[Index]
+			local Found = {}
+			local Reversed = {}
+			for _, Pair in Record.Pairs do
+				Found[Pair.NewId] = Record.Found[Pair.OldId]
+				table.insert(Reversed, { OldId = Pair.NewId, NewId = Pair.OldId })
+			end
+
+			local Count, Problems = Swapper.Swap(Found, Record.Kind, Reversed)
+			Changed += Count
+			for _, Problem in Problems do
+				warn(`Silk couldn't undo {Problem}`)
+			end
 		end
 
-		local Changed, Problems = Swapper.Swap(Found, LastKind, Reversed)
-		for _, Problem in Problems do
-			warn(`Silk couldn't undo {Problem}`)
-		end
-
+		table.clear(History)
+		Undoable:Set(0)
 		FailedIds:Set({})
 		ResetSwapped()
 		Rescan()
@@ -1862,7 +1887,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		BackgroundColor3 = Color("Base"),
 		TextColor3 = Color("Text"),
 		Visible = Thread:Do(function(Grab)
-			return not Grab(Busy) and Grab(Phase).Step == "" and #Grab(LastPairs) > 0
+			return not Grab(Busy) and Grab(Phase).Step == "" and Grab(Undoable) > 0
 		end),
 		Activated = Undo,
 	}
@@ -1986,6 +2011,15 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	}
 
 	Thread:Configure(Body.Message) { TextColor3 = Color("Muted"), Text = Message }
+
+	Thread:Reactive(function(Grab)
+		if not Grab(Busy) then
+			Widget.Title = "Silk"
+			return
+		end
+
+		Widget.Title = `Silk · {math.floor(Grab(Progress) * 100)}%`
+	end)
 
 	Cleaner:Connect(RunService.PreRender, function()
 		if Busy:Get() then

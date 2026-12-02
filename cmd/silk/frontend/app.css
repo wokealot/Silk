@@ -544,3 +544,5 @@ img, svg, a { -webkit-user-drag: none; user-drag: none; }
 ::selection { background: color-mix(in srgb, var(--sheen-a) 40%, transparent); }
 a, button, label, [role="button"] { cursor: pointer; }
 .tile .spark-none { grid-column: 1 / -1; height: 38px; margin-top: 12px; display: flex; align-items: flex-end; color: var(--faint); font-size: 12px; }
+.resume .actions button { white-space: nowrap; }
+.resume #btn-resume:disabled { cursor: default; opacity: 0.6; }
