@@ -8,7 +8,11 @@
 
 ---
 
-![Silk dashboard](docs/images/dashboard.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/dashboard-light.png">
+  <img src="docs/images/dashboard-dark.png" alt="Silk dashboard">
+</picture>
 
 ## How to use
 
@@ -20,15 +24,16 @@ That's it. Silk uploads everything and swaps the new ids into your place as they
 
 ## Features
 
-- Animations, sounds, meshes and images, or all of them at once
+- Animations, sounds, meshes and images, or all of them at once with **Reupload everything**
 - Choose which image kinds to grab (decals, UI, particles, mesh textures, skies)
-- Skips assets you already own
-- Uploads to you or your group with one API key
-- Dashboard with your monthly sound quota, so you know before you hit the cap
-- Resume runs that got cut off
-- Retry failed uploads, or undo a whole run
-- History with search and export
-- Updates itself
+- Skips assets you already own, and never uploads the same asset twice
+- Upload to you, the place owner, or one of your groups
+- Dashboard with your uploads, your monthly sound quota and recent runs
+- Warns you before a run goes over your sound quota, and keeps the rest for after it resets
+- Resume runs that got cut off, retry failed uploads, or undo a whole run
+- Time left and taskbar progress, plus a Windows notification when a run finishes
+- History with search, the old and new ids of every run, and export
+- Updates itself in one click
 
 Only reupload assets you have the rights to.
 
