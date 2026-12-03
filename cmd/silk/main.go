@@ -187,6 +187,10 @@ func main() {
 		}
 	}()
 
+	startTray(app.openWindow, func() {
+		srv.Suspend()
+		app.quit()
+	})
 	if open {
 		go app.openWindow()
 	}
@@ -194,6 +198,7 @@ func main() {
 	go app.watchUpdates(30 * time.Minute)
 
 	<-done
+	stopTray()
 	srv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

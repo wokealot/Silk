@@ -364,6 +364,10 @@ func quitDue(everSeen bool, viewers int, lastSeen time.Time, grace time.Duration
 	return everSeen && viewers == 0 && time.Since(lastSeen) > grace && !running
 }
 
+func trayDue(everSeen bool, viewers int, lastSeen time.Time, grace time.Duration, running bool) bool {
+	return everSeen && viewers == 0 && time.Since(lastSeen) > grace && running
+}
+
 func (a *App) running() bool {
 	run := a.srv.Current()
 	if run == nil {
@@ -378,13 +382,20 @@ func (a *App) running() bool {
 }
 
 func (a *App) watchViewers(grace time.Duration) {
+	shown := false
 	for range time.Tick(time.Second) {
 		a.mu.Lock()
 		everSeen, viewers, lastSeen := a.everSeen, a.viewers, a.lastSeen
 		a.mu.Unlock()
-		if quitDue(everSeen, viewers, lastSeen, grace, a.running()) {
+		running := a.running()
+		if quitDue(everSeen, viewers, lastSeen, grace, running) {
+			showTray(false)
 			a.quit()
 			return
+		}
+		if want := trayDue(everSeen, viewers, lastSeen, 2*time.Second, running); want != shown {
+			shown = want
+			showTray(want)
 		}
 	}
 }
@@ -544,6 +555,7 @@ func (a *App) pump(run *pipeline.Run) {
 			logEvent(e)
 			if e.Run != nil {
 				setTaskbar(taskbarFor(*e.Run))
+				setTrayTip(trayTip(*e.Run))
 			}
 			a.hub.publish(e.Kind, e)
 		case <-run.Done():

@@ -61,6 +61,13 @@ func (s *Server) PluginSeen() bool {
 	return time.Since(s.lastPing) < 5*time.Second
 }
 
+func (s *Server) Suspend() {
+	if r := s.Current(); r != nil {
+		r.Suspend()
+		<-r.Done()
+	}
+}
+
 func (s *Server) Close() {
 	if r := s.Current(); r != nil {
 		r.Cancel()

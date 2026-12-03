@@ -198,18 +198,19 @@ type Run struct {
 
 	watchdog time.Duration
 
-	mu       sync.Mutex
-	items    []*item
-	byID     map[int64]*item
-	pairs    []store.Pair
-	state    RunState
-	reason   string
-	started  time.Time
-	ended    time.Time
-	gate     chan struct{}
-	finished bool
-	savedAt  time.Time
-	done     chan struct{}
+	mu        sync.Mutex
+	items     []*item
+	byID      map[int64]*item
+	pairs     []store.Pair
+	state     RunState
+	reason    string
+	started   time.Time
+	ended     time.Time
+	gate      chan struct{}
+	finished  bool
+	suspended bool
+	savedAt   time.Time
+	done      chan struct{}
 }
 
 func Start(ctx context.Context, api API, st *store.Store, cfg Config) *Run {
@@ -454,6 +455,13 @@ func (r *Run) Resume() {
 	}
 	close(r.gate)
 	r.emitRunLocked()
+}
+
+func (r *Run) Suspend() {
+	r.mu.Lock()
+	r.suspended = true
+	r.mu.Unlock()
+	r.Cancel()
 }
 
 func (r *Run) Cancel() {
@@ -998,11 +1006,14 @@ func (r *Run) finish() {
 	}
 	r.reason = ""
 	var rest []*item
+	var restIDs []int64
 	for _, it := range r.items {
 		if !it.terminal() {
 			rest = append(rest, it)
+			restIDs = append(restIDs, it.ID)
 		}
 	}
+	suspended := r.suspended
 	r.mu.Unlock()
 
 	for _, it := range rest {
@@ -1030,7 +1041,12 @@ func (r *Run) finish() {
 			r.log("warn", "could not save run history: "+err.Error())
 		}
 	}
-	if len(waiting) > 0 && r.cfg.AssetType == "Sound" {
+	if suspended && len(restIDs) > 0 {
+		a := store.ActiveRun{ID: r.ID, AssetType: r.cfg.AssetType, CreatorType: r.cfg.CreatorType, CreatorID: r.cfg.CreatorID, UserID: r.cfg.UserID, PlaceID: r.cfg.PlaceID, PlaceIDs: r.cfg.PlaceIDs, Remaining: restIDs, Started: r.started}
+		if err := r.st.SaveActive(a); err != nil {
+			r.log("warn", "could not save the rest of the run: "+err.Error())
+		}
+	} else if len(waiting) > 0 && r.cfg.AssetType == "Sound" {
 		a := store.ActiveRun{ID: r.ID, AssetType: r.cfg.AssetType, CreatorType: r.cfg.CreatorType, CreatorID: r.cfg.CreatorID, UserID: r.cfg.UserID, PlaceID: r.cfg.PlaceID, PlaceIDs: r.cfg.PlaceIDs, Remaining: waiting, Started: r.started, Waiting: true}
 		if err := r.st.SaveActive(a); err != nil {
 			r.log("warn", "could not save the sounds left for later: "+err.Error())

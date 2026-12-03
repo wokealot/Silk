@@ -104,3 +104,19 @@ func TestIDExportImportRoutes(t *testing.T) {
 		t.Fatal("imported id not saved")
 	}
 }
+
+func TestTrayOnlyWhileARunCarriesOnWithoutAWindow(t *testing.T) {
+	gone := time.Now().Add(-5 * time.Second)
+	if !trayDue(true, 0, gone, 2*time.Second, true) {
+		t.Fatal("window closed during a run should show the tray icon")
+	}
+	if trayDue(true, 0, gone, 2*time.Second, false) {
+		t.Fatal("no run means no tray icon, Silk just quits")
+	}
+	if trayDue(true, 1, gone, 2*time.Second, true) {
+		t.Fatal("an open window means no tray icon")
+	}
+	if trayDue(true, 0, time.Now(), 2*time.Second, true) {
+		t.Fatal("a quick reload shouldn't flash the tray icon")
+	}
+}

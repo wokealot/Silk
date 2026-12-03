@@ -38,3 +38,11 @@ func doneMessage(s pipeline.RunSnapshot) (string, string) {
 	}
 	return "Finished reuploading " + word, body
 }
+
+func trayTip(s pipeline.RunSnapshot) string {
+	word := typeWords[s.AssetType]
+	if word == "" {
+		word = "assets"
+	}
+	return fmt.Sprintf("Silk · reuploading %s, %d of %d", word, s.Done+s.Failed+s.Skipped, s.Total)
+}

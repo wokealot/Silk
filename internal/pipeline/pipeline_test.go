@@ -650,3 +650,28 @@ func TestOnlyDeferredSoundsAreSavedForLater(t *testing.T) {
 		t.Fatalf("a run with nothing to upload shouldn't go in history, got %d", len(runs))
 	}
 }
+
+func TestSuspendKeepsTheRestForResume(t *testing.T) {
+	f := newFake()
+	release := make(chan struct{})
+	for _, id := range []int64{1000000001, 1000000002, 1000000003} {
+		f.info[id] = roblox.AssetInfo{ID: id, Name: "a", TypeID: 24, CreatorType: "User", CreatorID: 77}
+	}
+	f.create = func(roblox.CreateRequest) (roblox.Operation, error) {
+		<-release
+		return roblox.Operation{}, roblox.ErrQuota
+	}
+	st := openStore(t)
+	c := cfg(1000000001, 1000000002, 1000000003)
+	c.UserID = 5
+	r := Start(context.Background(), f, st, c)
+	time.Sleep(50 * time.Millisecond)
+	r.Suspend()
+	close(release)
+	wait(t, r)
+
+	a, ok := st.LoadActive()
+	if !ok || a.ID != r.ID || len(a.Remaining) != 3 || a.Waiting {
+		t.Fatalf("active %+v ok=%v", a, ok)
+	}
+}

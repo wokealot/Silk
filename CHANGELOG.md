@@ -10,7 +10,7 @@ App
 - Retry failed uploads straight from the app.
 - Windows notification when a run finishes while you're in another window.
 - One click updates from the button under the logo, and the version shows next to the name.
-- Closing the window during a run lets it finish first, then Silk quits.
+- Closing the window during a run puts Silk in the tray until the run finishes, then it quits. Click the icon to reopen it, or right click to stop and quit (the run can be resumed later). With no run going, closing just closes.
 - Shows time left, and progress on the taskbar icon.
 - Failures say why in plain words, and when retrying won't help.
 - Search the log, expand history runs to see their ids, export and import id memory.

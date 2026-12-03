@@ -16,3 +16,10 @@ func TestDoneMessage(t *testing.T) {
 		t.Fatalf("got %q / %q", title, body)
 	}
 }
+
+func TestTrayTip(t *testing.T) {
+	got := trayTip(pipeline.RunSnapshot{AssetType: "Sound", Total: 120, Done: 40, Failed: 3, Skipped: 2})
+	if got != "Silk · reuploading sounds, 45 of 120" {
+		t.Fatalf("got %q", got)
+	}
+}
