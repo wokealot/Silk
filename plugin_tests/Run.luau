@@ -42,6 +42,12 @@ export type AssetType = "Animation" | "Sound" | "Mesh" | "Image"
 export type Sources = { Scripts: boolean, Strings: boolean, Numbers: boolean }
 export type Found = { [number]: { Instance } }
 export type Stats = { Ids: number, Instances: number, Scripts: number }
+export type Survey = {
+	Typed: { [string]: { [number]: boolean } },
+	Instances: { [string]: number },
+	Loose: { [number]: boolean },
+	Groups: { { Ids: { number }, IsScript: boolean } },
+}
 
 local function IsAssetId(Text : string): boolean
 	return #Text >= 7 and #Text <= 15 and string.sub(Text, 1, 1) ~= "0"
@@ -179,15 +185,13 @@ local function Scan(AssetType : AssetType, Roots : { Instance }, Sources : Sourc
 	return Found, Stats
 end
 
-local function ScanAll(Roots : { Instance }, Sources : Sources, Classes : { [string]: boolean }?): { [string]: Stats }
-	local Shared: { [number]: boolean } = {}
-	local Typed: { [string]: { [number]: boolean } } = {}
-	local Totals: { [string]: Stats } = {}
+local function ScanAll(Roots : { Instance }, Sources : Sources, Classes : { [string]: boolean }?): Survey
+	local Survey: Survey = { Typed = {}, Instances = {}, Loose = {}, Groups = {} }
 	local Budget = os.clock()
 
 	for AssetType in Properties do
-		Typed[AssetType] = {}
-		Totals[AssetType] = { Ids = 0, Instances = 0, Scripts = 0 }
+		Survey.Typed[AssetType] = {}
+		Survey.Instances[AssetType] = 0
 	end
 
 	local function Visit(Item : Instance)
@@ -196,21 +200,18 @@ local function ScanAll(Roots : { Instance }, Sources : Sources, Classes : { [str
 			if Names and not (AssetType == "Image" and Classes and not Classes[Item.ClassName]) then
 				local Ids = PropertyIds(Item, Names)
 				for _, Id in Ids do
-					Typed[AssetType][Id] = true
+					Survey.Typed[AssetType][Id] = true
 				end
-				Totals[AssetType].Instances += if #Ids > 0 then 1 else 0
+				Survey.Instances[AssetType] += if #Ids > 0 then 1 else 0
 			end
 		end
 
 		local Ids, IsScript = IdsOf(Item, {}, Sources)
 		for _, Id in Ids do
-			Shared[Id] = true
+			Survey.Loose[Id] = true
 		end
 		if #Ids > 0 then
-			for _, Total in Totals do
-				Total.Instances += 1
-				Total.Scripts += if IsScript then 1 else 0
-			end
+			table.insert(Survey.Groups, { Ids = Ids, IsScript = IsScript })
 		end
 
 		if os.clock() - Budget > 0.004 then
@@ -229,13 +230,42 @@ local function ScanAll(Roots : { Instance }, Sources : Sources, Classes : { [str
 		end
 	end
 
-	for AssetType, Ids in Typed do
-		for Id in Shared do
-			Ids[Id] = true
+	return Survey
+end
+
+local function Count(Survey : Survey, Kinds : { [number]: string }): { [string]: Stats }
+	local Totals: { [string]: Stats } = {}
+
+	for AssetType, Typed in Survey.Typed do
+		local Total = { Ids = 0, Instances = Survey.Instances[AssetType], Scripts = 0 }
+		local Seen = {}
+		for Id in Typed do
+			Seen[Id] = true
+			Total.Ids += 1
 		end
-		for _ in Ids do
-			Totals[AssetType].Ids += 1
+
+		for _, Group in Survey.Groups do
+			local Fits = false
+			for _, Id in Group.Ids do
+				local Kind = Kinds[Id]
+				if Kind ~= nil and Kind ~= AssetType then
+					continue
+				end
+
+				Fits = true
+				if not Seen[Id] then
+					Seen[Id] = true
+					Total.Ids += 1
+				end
+			end
+
+			if Fits then
+				Total.Instances += 1
+				Total.Scripts += if Group.IsScript then 1 else 0
+			end
 		end
+
+		Totals[AssetType] = Total
 	end
 
 	return Totals
@@ -244,6 +274,7 @@ end
 return table.freeze({
 	Scan = Scan,
 	ScanAll = ScanAll,
+	Count = Count,
 	BestId = BestId,
 	AllIds = AllIds,
 })
@@ -451,6 +482,21 @@ Check(All[555666777888] ~= nil, "no filter finds particle textures")
 local IChanged = Swapper.Swap(IFound, "Image", { { OldId = 111222333444, NewId = 999888777666 } })
 Check(string.find(Dec.Texture, "999888777666") ~= nil and string.find(Lbl.Image, "999888777666") ~= nil, "image swapped " .. Dec.Texture .. " " .. Lbl.Image)
 Changed += IChanged
+local CRoot = Instance.new("Folder")
+local CAnim = Instance.new("Animation", CRoot)
+CAnim.AnimationId = "rbxassetid://700000000001"
+local CSnd = Instance.new("Sound", CRoot)
+CSnd.SoundId = "rbxassetid://700000000004"
+local CScr = Instance.new("ModuleScript", CRoot)
+CScr.Source = "local A = 700000000002 local B = 700000000003 return A"
+local Survey = Scanner.ScanAll({CRoot}, { Scripts = true, Strings = true, Numbers = false })
+local Loose = Scanner.Count(Survey, {})
+Check(Loose.Animation.Ids == 3 and Loose.Sound.Ids == 3, "unchecked script ids count for every type " .. Loose.Animation.Ids .. " " .. Loose.Sound.Ids)
+local Known = Scanner.Count(Survey, { [700000000002] = "Sound", [700000000003] = "none" })
+Check(Known.Animation.Ids == 1 and Known.Animation.Instances == 1 and Known.Animation.Scripts == 0, "animation tile only counts animations " .. Known.Animation.Ids .. " " .. Known.Animation.Instances .. " " .. Known.Animation.Scripts)
+Check(Known.Sound.Ids == 2 and Known.Sound.Instances == 2 and Known.Sound.Scripts == 1, "sound tile counts the sound in the script " .. Known.Sound.Ids .. " " .. Known.Sound.Instances .. " " .. Known.Sound.Scripts)
+Check(Known.Mesh.Ids == 0 and Known.Mesh.Instances == 0, "mesh tile is empty " .. Known.Mesh.Ids)
+CRoot:Destroy()
 Root:Destroy()
 Box:Destroy()
 if #Fails == 0 then return "Silk tests passed (" .. Changed .. " changed)" end

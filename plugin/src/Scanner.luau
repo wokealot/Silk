@@ -4,6 +4,12 @@ export type AssetType = "Animation" | "Sound" | "Mesh" | "Image"
 export type Sources = { Scripts: boolean, Strings: boolean, Numbers: boolean }
 export type Found = { [number]: { Instance } }
 export type Stats = { Ids: number, Instances: number, Scripts: number }
+export type Survey = {
+	Typed: { [string]: { [number]: boolean } },
+	Instances: { [string]: number },
+	Loose: { [number]: boolean },
+	Groups: { { Ids: { number }, IsScript: boolean } },
+}
 
 local function IsAssetId(Text : string): boolean
 	return #Text >= 7 and #Text <= 15 and string.sub(Text, 1, 1) ~= "0"
@@ -141,15 +147,13 @@ local function Scan(AssetType : AssetType, Roots : { Instance }, Sources : Sourc
 	return Found, Stats
 end
 
-local function ScanAll(Roots : { Instance }, Sources : Sources, Classes : { [string]: boolean }?): { [string]: Stats }
-	local Shared: { [number]: boolean } = {}
-	local Typed: { [string]: { [number]: boolean } } = {}
-	local Totals: { [string]: Stats } = {}
+local function ScanAll(Roots : { Instance }, Sources : Sources, Classes : { [string]: boolean }?): Survey
+	local Survey: Survey = { Typed = {}, Instances = {}, Loose = {}, Groups = {} }
 	local Budget = os.clock()
 
 	for AssetType in Properties do
-		Typed[AssetType] = {}
-		Totals[AssetType] = { Ids = 0, Instances = 0, Scripts = 0 }
+		Survey.Typed[AssetType] = {}
+		Survey.Instances[AssetType] = 0
 	end
 
 	local function Visit(Item : Instance)
@@ -158,21 +162,18 @@ local function ScanAll(Roots : { Instance }, Sources : Sources, Classes : { [str
 			if Names and not (AssetType == "Image" and Classes and not Classes[Item.ClassName]) then
 				local Ids = PropertyIds(Item, Names)
 				for _, Id in Ids do
-					Typed[AssetType][Id] = true
+					Survey.Typed[AssetType][Id] = true
 				end
-				Totals[AssetType].Instances += if #Ids > 0 then 1 else 0
+				Survey.Instances[AssetType] += if #Ids > 0 then 1 else 0
 			end
 		end
 
 		local Ids, IsScript = IdsOf(Item, {}, Sources)
 		for _, Id in Ids do
-			Shared[Id] = true
+			Survey.Loose[Id] = true
 		end
 		if #Ids > 0 then
-			for _, Total in Totals do
-				Total.Instances += 1
-				Total.Scripts += if IsScript then 1 else 0
-			end
+			table.insert(Survey.Groups, { Ids = Ids, IsScript = IsScript })
 		end
 
 		if os.clock() - Budget > 0.004 then
@@ -191,13 +192,42 @@ local function ScanAll(Roots : { Instance }, Sources : Sources, Classes : { [str
 		end
 	end
 
-	for AssetType, Ids in Typed do
-		for Id in Shared do
-			Ids[Id] = true
+	return Survey
+end
+
+local function Count(Survey : Survey, Kinds : { [number]: string }): { [string]: Stats }
+	local Totals: { [string]: Stats } = {}
+
+	for AssetType, Typed in Survey.Typed do
+		local Total = { Ids = 0, Instances = Survey.Instances[AssetType], Scripts = 0 }
+		local Seen = {}
+		for Id in Typed do
+			Seen[Id] = true
+			Total.Ids += 1
 		end
-		for _ in Ids do
-			Totals[AssetType].Ids += 1
+
+		for _, Group in Survey.Groups do
+			local Fits = false
+			for _, Id in Group.Ids do
+				local Kind = Kinds[Id]
+				if Kind ~= nil and Kind ~= AssetType then
+					continue
+				end
+
+				Fits = true
+				if not Seen[Id] then
+					Seen[Id] = true
+					Total.Ids += 1
+				end
+			end
+
+			if Fits then
+				Total.Instances += 1
+				Total.Scripts += if Group.IsScript then 1 else 0
+			end
 		end
+
+		Totals[AssetType] = Total
 	end
 
 	return Totals
@@ -206,6 +236,7 @@ end
 return table.freeze({
 	Scan = Scan,
 	ScanAll = ScanAll,
+	Count = Count,
 	BestId = BestId,
 	AllIds = AllIds,
 })

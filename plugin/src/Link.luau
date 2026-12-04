@@ -1,7 +1,7 @@
 local HttpService = game:GetService("HttpService")
 
 export type Status = { Connected: boolean, Ready: boolean, Reason: string?, Problem: string?, User: string?, Version: string? }
-export type Progress = { Pairs: { { OldId: number, NewId: number } }, Total: number, Handled: number, Failed: number, FailedIds: { number }, State: string, Reason: string?, Done: boolean }
+export type Progress = { Pairs: { { OldId: number, NewId: number } }, Total: number, Handled: number, Failed: number, FailedIds: { number }, Reasons: { [string]: number }, State: string, Reason: string?, Done: boolean }
 export type CheckItem = { Id: number, Name: string, Status: string }
 export type Target = { Id: number, Name: string, IsGroup: boolean }
 
@@ -102,17 +102,48 @@ function Link.Start(self : Link, Body : { [string]: any }): (boolean, string)
 	return false, Report("POST", "/runs", Code, Data, Err)
 end
 
-function Link.Check(self : Link, Body : { [string]: any }): (boolean, any, number?)
-	local Ok, Code, Data, Err = self:Request("POST", "/check", Body)
-	if Ok and Data and Data.items then
-		local Items: { CheckItem } = {}
+function Link.Check(self : Link, Body : { [string]: any }, OnProgress : ((number, number) -> ())?): (boolean, any, number?)
+	local Ids = Body.ids
+	local Items: { CheckItem } = {}
+	local QuotaLeft = nil
+
+	for Start = 1, #Ids, 50 do
+		local Part = table.clone(Body)
+		Part.ids = table.move(Ids, Start, math.min(Start + 49, #Ids), 1, {})
+
+		local Ok, Code, Data, Err = self:Request("POST", "/check", Part)
+		if not Ok or not Data or not Data.items then
+			return false, Report("POST", "/check", Code, Data, Err), nil
+		end
+
 		for _, Item in Data.items do
 			table.insert(Items, { Id = Item.id, Name = Item.name, Status = Item.status })
 		end
-		return true, Items, Data.quotaLeft
+		QuotaLeft = Data.quotaLeft
+
+		if OnProgress then
+			OnProgress(#Items, #Ids)
+		end
 	end
 
-	return false, Report("POST", "/check", Code, Data, Err), nil
+	return true, Items, QuotaLeft
+end
+
+function Link.Known(self : Link, Ids : { number }): { [number]: string }
+	local Kinds = {}
+
+	for Start = 1, #Ids, 1000 do
+		local Ok, _, Data = self:Request("POST", "/known", { ids = table.move(Ids, Start, math.min(Start + 999, #Ids), 1, {}) })
+		if not Ok or not Data or not Data.kinds then
+			break
+		end
+
+		for Id, Kind in Data.kinds do
+			Kinds[tonumber(Id) :: number] = Kind
+		end
+	end
+
+	return Kinds
 end
 
 function Link.Targets(self : Link): (boolean, any)
@@ -139,7 +170,7 @@ function Link.Follow(self : Link, RunId : string, OnProgress : (Progress) -> ())
 			if not Ok then
 				Misses += 1
 				if Misses == 5 then
-					OnProgress({ Pairs = {}, Total = 0, Handled = 0, Failed = 0, FailedIds = {}, State = if Code == 404 then "Lost" else "Paused", Reason = Report("GET", Path, Code, Data, Err), Done = Code == 404 })
+					OnProgress({ Pairs = {}, Total = 0, Handled = 0, Failed = 0, FailedIds = {}, Reasons = {}, State = if Code == 404 then "Lost" else "Paused", Reason = Report("GET", Path, Code, Data, Err), Done = Code == 404 })
 					if Code == 404 then
 						return
 					end
@@ -160,6 +191,7 @@ function Link.Follow(self : Link, RunId : string, OnProgress : (Progress) -> ())
 					Handled = Data.handled,
 					Failed = Data.failed,
 					FailedIds = Data.failedIds or {},
+					Reasons = Data.reasons or {},
 					State = Data.state,
 					Reason = if Data.reason ~= "" then Data.reason else nil,
 					Done = Data.done,

@@ -106,6 +106,27 @@ local function TimeLeft(Samples : { { number } }, Handled : number, Total : numb
 	return `about {Minutes // 60}h {Minutes % 60}m left`
 end
 
+local function Why(Reasons : { [string]: number }): string
+	local Parts = {}
+	for Reason, Count in Reasons do
+		table.insert(Parts, { Reason = Reason, Count = Count })
+	end
+
+	if #Parts == 0 then
+		return "open Silk to see why"
+	end
+
+	table.sort(Parts, function(A, B)
+		return A.Count > B.Count
+	end)
+
+	local Text = {}
+	for Index = 1, math.min(#Parts, 3) do
+		table.insert(Text, `{Parts[Index].Count}× {string.lower(Parts[Index].Reason)}`)
+	end
+	return table.concat(Text, ", ")
+end
+
 local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any, Cleaner : any, Version : string)
 	local Root = script.Panel:Clone()
 	local Body = Root.Body
@@ -127,6 +148,12 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local ProgressLabel = Thread:Value("Ready")
 	local ProgressNumbers = Thread:Value("")
 	local Message = Thread:Value("")
+	local Tone = Thread:Value("Muted")
+
+	local function Say(Text : string, Problem : boolean?)
+		Tone:Set(if Problem then "Bad" else "Muted")
+		Message:Set(Text)
+	end
 	local Busy = Thread:Value(false)
 	local HoverAll = Thread:Value(false)
 	local Overlay = Thread:Value(nil)
@@ -278,12 +305,44 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local Scanning = false
 	local Dirty = false
 	local Counts = {}
+	local Survey: Scanner.Survey? = nil
+	local Kinds: { [number]: string } = {}
 
 	local function ShowCounts()
 		local Current = Counts[AssetType:Get()]
 		if Current then
 			Stats:Set(Current)
 		end
+	end
+
+	local function Recount()
+		if not Survey then
+			return
+		end
+
+		Counts = Scanner.Count(Survey, Kinds)
+		ShowCounts()
+	end
+
+	local Refreshing = false
+	local function Refresh()
+		if Refreshing or not Survey then
+			return
+		end
+
+		Refreshing = true
+		task.spawn(function()
+			local Ids = {}
+			for Id in Survey.Loose do
+				table.insert(Ids, Id)
+			end
+
+			for Id, Kind in Connection:Known(Ids) do
+				Kinds[Id] = Kind
+			end
+			Refreshing = false
+			Recount()
+		end)
 	end
 
 	local function Rescan()
@@ -298,8 +357,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				Dirty = false
 				local Ok, Result = pcall(Scanner.ScanAll, PlaceRoots(), Sources:Get(), Classes("Image"))
 				if Ok then
-					Counts = Result
-					ShowCounts()
+					Survey = Result
+					Recount()
+					Refresh()
 				else
 					warn(`[Silk] Scan failed: {Result}`)
 				end
@@ -494,24 +554,24 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			return
 		end
 
-		Message:Set("")
+		Say("")
 		for _, Place in Places:Get() do
 			if Place.Id == Id then
-				Message:Set("That place is already in the list.")
+				Say("That place is already in the list.")
 				return
 			end
 		end
 
 		local Ok, Info = pcall(MarketplaceService.GetProductInfoAsync, MarketplaceService, Id)
 		if not Ok or Info.AssetTypeId ~= 9 then
-			Message:Set("That isn't a place id.")
+			Say("That isn't a place id.", true)
 			return
 		end
 
 		local Next = table.clone(Places:Get())
 		table.insert(Next, { Id = Id, Name = Info.Name })
 		SavePlaces(Next)
-		Message:Set(`Added {Info.Name}.`)
+		Say(`Added {Info.Name}.`)
 	end
 
 	Thread:Configure(Input.Add) {
@@ -610,7 +670,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			Phase:Set({ Step = "", From = "" })
 			ProgressLabel:Set("Ready")
 			Chain:Set("")
-			Message:Set("Couldn't tell who owns this place. Try again in a moment.")
+			Say("Couldn't tell who owns this place. Try again in a moment.", true)
 			return
 		end
 
@@ -629,7 +689,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		if not Started then
 			ProgressLabel:Set("Ready")
 			Chain:Set("")
-			Message:Set(RunIdOrReason)
+			Say(RunIdOrReason, true)
 			return
 		end
 
@@ -637,7 +697,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		if #Ids == 0 then
 			Chain:Set("")
 			ProgressLabel:Set("Ready")
-			Message:Set(`Saved {#(Held or {})} sounds in Silk. Upload them from Silk's dashboard after your quota resets.`)
+			Say(`Saved {#(Held or {})} sounds in Silk. Upload them from Silk's dashboard after your quota resets.`)
 			if OnDone then
 				OnDone(0)
 			end
@@ -649,7 +709,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Progress:Set(0)
 		ProgressLabel:Set("Reuploading")
 		ProgressNumbers:Set(`0 / {#Ids}`)
-		Message:Set(`Sent {#Ids} ids to Silk. New ids are swapped in as they finish.{Waiting}`)
+		Say(`Sent {#Ids} ids to Silk. New ids are swapped in as they finish.{Waiting}`)
 
 		local Record: Entry = { Found = Found, Kind = Kind, Pairs = {} }
 		table.insert(History, Record)
@@ -688,15 +748,17 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			if Update.State == "Lost" then
 				Chain:Set("")
 				ProgressLabel:Set("Stopped")
-				Message:Set(`Lost track of this run: {Update.Reason}. Swapped {Swaps} instances before that.`)
+				Say(`Lost track of this run: {Update.Reason}. Swapped {Swaps} instances before that.`, true)
 				return
 			end
 
 			FailedIds:Set(Update.FailedIds)
 			ProgressLabel:Set(if Update.State == "Cancelled" then "Cancelled" else "Done")
-			Message:Set(if Update.Failed > 0
-				then `Updated {Swaps} instances. {Update.Failed} failed, Silk shows why.{Waiting}`
-				else `Updated {Swaps} instances.{Waiting}`)
+			if Update.Failed > 0 then
+				Say(`Updated {Swaps} instances. {Update.Failed} failed: {Why(Update.Reasons)}.{Waiting}`, true)
+			else
+				Say(`Updated {Swaps} instances.{Waiting}`)
+			end
 
 			if Update.State == "Cancelled" then
 				Chain:Set("")
@@ -725,7 +787,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		LastFound, LastKind = Current.Found, Current.Kind
 		Begin(Current.Found, Ids, Current.Kind, OnDone, Held)
 		if Busy:Get() and Current.Skipped > 0 then
-			Message:Set(`Sent {#Ids} {Words[Current.Kind]} to Silk. Skipped {Current.Skipped} that are already yours.`)
+			Say(`Sent {#Ids} {Words[Current.Kind]} to Silk. Skipped {Current.Skipped} that are already yours.`)
 		end
 	end
 
@@ -767,11 +829,11 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local function Prepare(Roots : { Instance }, Kind : string, OnDone : ((number) -> ())?)
 		if game.PlaceId == 0 then
 			Chain:Set("")
-			Message:Set("Publish this place first. Silk needs to know who owns it.")
+			Say("Publish this place first. Silk needs to know who owns it.", true)
 			return
 		end
 
-		local Found, Result = Scanner.Scan(Kind, Roots, Sources:Get(), Classes(Kind))
+		local Found = Scanner.Scan(Kind, Roots, Sources:Get(), Classes(Kind))
 		local Ids = {}
 		for Id in Found do
 			table.insert(Ids, Id)
@@ -783,17 +845,14 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return
 			end
 
-			Message:Set(`No {string.lower(Kind)} ids found.`)
+			Say(`No {string.lower(Kind)} ids found.`)
 			return
 		end
 
 		local CreatorId, IsGroup = Creator()
-		if Kind == AssetType:Get() then
-			Stats:Set(Result)
-		end
 		Phase:Set({ Step = "Checking", From = Phase:Get().From })
 		ProgressLabel:Set(`Checking {#Ids} {Words[Kind]}`)
-		Message:Set(`Checking {#Ids} ids with Silk…`)
+		Say("Asking Roblox what each id is. The first check of a place takes longest, after that Silk remembers.")
 
 		local Ok, ItemsOrReason, QuotaLeft = Connection:Check({
 			assetType = Kind,
@@ -802,10 +861,17 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			creatorId = CreatorId,
 			isGroup = IsGroup,
 			pluginVersion = Version,
-		})
+		}, function(Checked : number, Total : number)
+			Progress:Set(Checked / Total)
+			ProgressLabel:Set(`Checking {Words[Kind]}`)
+			ProgressNumbers:Set(`{Checked} / {Total}`)
+		end)
+		Progress:Set(0)
+		ProgressNumbers:Set("")
+		Refresh()
 		if not Ok then
 			Chain:Set("")
-			Message:Set(ItemsOrReason)
+			Say(ItemsOrReason, true)
 			return
 		end
 
@@ -832,14 +898,14 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end
 
 		local Other = #ItemsOrReason - #Kept
-		Message:Set("")
+		Say("")
 		if #Kept == 0 and not OnDone then
-			Message:Set(`No {Words[Kind]} found. The {Other} other ids in this place aren't {Words[Kind]}.`)
+			Say(`No {Words[Kind]} found. The {Other} other ids in this place aren't {Words[Kind]}.`)
 			return
 		end
 
 		if #Chosen == 0 and not OnDone then
-			Message:Set(`Nothing to reupload. All {Skipped} {Words[Kind]} are already yours.`)
+			Say(`Nothing to reupload. All {Skipped} {Words[Kind]} are already yours.`)
 			return
 		end
 
@@ -876,7 +942,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 		if not Ok then
 			warn(`[Silk] Reupload failed: {Err}`)
-			Message:Set(`Something went wrong: {Err}`)
+			Say(`Something went wrong: {Err}. The details are in the Output window.`, true)
 		end
 	end
 
@@ -903,7 +969,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				end
 				Phase:Set({ Step = "", From = "" })
 				ProgressLabel:Set("Done")
-				Message:Set(if Sum == 0 then "Nothing new to reupload in this place." else `Finished everything. Updated {Sum} instances ({table.concat(Parts, ", ")}).`)
+				Say(if Sum == 0 then "Nothing new to reupload in this place." else `Finished everything. Updated {Sum} instances ({table.concat(Parts, ", ")}).`)
 				return
 			end
 
@@ -922,7 +988,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			if not Ok then
 				Chain:Set("")
 				warn(`[Silk] Reupload everything failed: {Err}`)
-				Message:Set(`Something went wrong: {Err}`)
+				Say(`Something went wrong: {Err}. The details are in the Output window.`, true)
 			end
 		end
 
@@ -934,7 +1000,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Target:Set(Saved)
 		Plugin:SetSetting(TargetKey, Saved)
 		Overlay:Set(nil)
-		Message:Set(if Saved then `New uploads go to {Saved.Name}.` else "New uploads go to whoever owns this place.")
+		Say(if Saved then `New uploads go to {Saved.Name}.` else "New uploads go to whoever owns this place.")
 	end
 
 	local function OpenTargets()
@@ -942,14 +1008,14 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			return
 		end
 
-		Message:Set("Loading your groups…")
+		Say("Loading your groups…")
 		local Ok, Result = Connection:Targets()
 		if not Ok then
-			Message:Set(Result)
+			Say(Result, true)
 			return
 		end
 
-		Message:Set("")
+		Say("")
 		Overlay:Set({ Mode = "Targets", Targets = Result })
 	end
 
@@ -995,7 +1061,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			Overlay:Set(nil)
 			if Current and Current.Mode == "Quota" then
 				Chain:Set("")
-				Message:Set("Cancelled. No sounds were uploaded.")
+				Say("Cancelled. No sounds were uploaded.")
 			end
 		end,
 	}
@@ -1031,7 +1097,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			end
 
 			local Left = if Current.Other > 0 then ` Left out {Current.Other} ids that aren't {Words[Current.Kind]}.` else ""
-			return `{#Current.Items} {Words[Current.Kind]} in {Current.Instances} instances. Ones you already own start unchecked.{Left}`
+			local Capped = if #Current.Items > MaxRows then ` Showing the first {MaxRows}, the rest are still included.` else ""
+			return `{#Current.Items} {Words[Current.Kind]} in {Current.Instances} instances. Ones you already own start unchecked.{Left}{Capped}`
 		end),
 	}
 	Thread:Configure(Preview.Tools) {
@@ -1110,7 +1177,11 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local function Rows(Current : any): { any }
 		local List = {}
 		if Current.Mode == "Review" then
-			for _, Item in Current.Items do
+			for Index, Item in Current.Items do
+				if Index > MaxRows then
+					break
+				end
+
 				table.insert(List, {
 					Label = if Item.Name ~= "" then Item.Name else "Unknown",
 					Sub = tostring(Item.Id),
@@ -1284,7 +1355,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		FailedIds:Set({})
 		ResetSwapped()
 		Rescan()
-		Message:Set(`Put the old ids back on {Changed} instances.`)
+		Say(`Put the old ids back on {Changed} instances.`)
 	end
 
 	Thread:Configure(Body.Undo) {
@@ -1389,7 +1460,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Activated = function()
 			local Chosen = Selection:Get()
 			if #Chosen == 0 then
-				Message:Set("Select something in the Explorer first.")
+				Say("Select something in the Explorer first.")
 				return
 			end
 			Reupload(Chosen, "Selected")
@@ -1426,7 +1497,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		MessageAlpha:Set(if MessageFlip then 0.001 else 0)
 	end)
 	Thread:Configure(Body.Message) {
-		TextColor3 = Color("Muted"),
+		TextColor3 = Thread:Do(function(Grab)
+			return Grab(Palette)[Grab(Tone)]
+		end),
 		Text = Message,
 		TextTransparency = Thread:Animation(MessageAlpha, Fade, { AlwaysFrom = 1 }),
 	}

@@ -1,7 +1,11 @@
 # 2.0.1
 
-- Fixed the plugin sitting on "Checking" for minutes. Silk now remembers what each id is, so a place is only looked up once.
-- Each type only lists its own ids. Numbers from scripts that aren't animations (or sounds, meshes, images) are left out instead of showing as "Wrong type".
+- Fixed the plugin sitting on "Checking" for minutes. Silk now remembers what each id is, so a place is only looked up once, and runs reuse it too.
+- Checking shows progress ("Checking animations 50 / 125") and no longer gives up on very large places.
+- Each type only lists its own ids. Numbers from scripts that aren't animations (or sounds, meshes, images) are left out instead of showing as "Wrong type", and the count tiles stop counting them once Silk knows what they are.
+- Problems show in red and say what to do. Failed uploads say why right in the plugin, like "3 failed: 2× roblox moderated it".
+- The review list shows at most 300 rows so huge places don't lag Studio.
+- Silk keeps its log between starts.
 
 # 2.0.0
 
