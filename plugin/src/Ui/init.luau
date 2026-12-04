@@ -306,7 +306,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local Dirty = false
 	local Counts = {}
 	local Survey: Scanner.Survey? = nil
-	local Kinds: { [number]: string } = {}
+	local Known: { [number]: string } = {}
 
 	local function ShowCounts()
 		local Current = Counts[AssetType:Get()]
@@ -320,7 +320,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			return
 		end
 
-		Counts = Scanner.Count(Survey, Kinds)
+		Counts = Scanner.Count(Survey, Known)
 		ShowCounts()
 	end
 
@@ -338,7 +338,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			end
 
 			for Id, Kind in Connection:Known(Ids) do
-				Kinds[Id] = Kind
+				Known[Id] = Kind
 			end
 			Refreshing = false
 			Recount()

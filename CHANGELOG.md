@@ -1,3 +1,7 @@
+# 2.0.3
+
+- Fixed the plugin erroring on load ("table index is nil") in 2.0.1 and 2.0.2, which broke the panel.
+
 # 2.0.2
 
 - Fixed the update popup saying "Silk undefined is out", and the What's new button not opening.
