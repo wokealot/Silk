@@ -28,6 +28,27 @@ type release struct {
 	Assets []asset `json:"assets"`
 }
 
+type updateView struct {
+	Tag string `json:"tag"`
+	URL string `json:"url"`
+}
+
+func (r release) hasExe() bool {
+	for _, a := range r.Assets {
+		if a.Name == "Silk.exe" {
+			return true
+		}
+	}
+	return false
+}
+
+func offer(r release, current string) *updateView {
+	if !newerVersion(r.Tag, current) || !r.hasExe() {
+		return nil
+	}
+	return &updateView{Tag: r.Tag, URL: r.URL}
+}
+
 func latestRelease(ctx context.Context, base string) (release, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", base+"/repos/wokealot/Silk/releases/latest", nil)
 	if err != nil {

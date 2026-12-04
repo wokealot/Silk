@@ -63,7 +63,7 @@ type stateView struct {
 	PluginSeen      bool           `json:"pluginSeen"`
 	PluginsDir      string         `json:"pluginsDir"`
 	Avatar          string         `json:"avatar"`
-	Update          *release       `json:"update"`
+	Update          *updateView    `json:"update"`
 	Latest          string         `json:"latest"`
 	Resume          *resumeView    `json:"resume"`
 	Month           map[string]int `json:"month"`
@@ -297,10 +297,7 @@ func (a *App) snapshot() stateView {
 	}
 	a.mu.Lock()
 	v.Latest = a.latest.Tag
-	if newerVersion(a.latest.Tag, version) {
-		latest := a.latest
-		v.Update = &latest
-	}
+	v.Update = offer(a.latest, version)
 	a.mu.Unlock()
 	return v
 }
@@ -622,7 +619,7 @@ func (a *App) checkUpdate() {
 	}
 
 	a.mu.Lock()
-	changed := r.Tag != a.latest.Tag
+	changed := r.Tag != a.latest.Tag || r.hasExe() != a.latest.hasExe()
 	a.latest = r
 	a.mu.Unlock()
 	if changed {
@@ -654,6 +651,10 @@ func (a *App) update(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "you're already on the latest version")
 		return
 	}
+	if !latest.hasExe() {
+		fail(w, http.StatusConflict, "this version is still being built, try again in a minute")
+		return
+	}
 	if !a.updating.CompareAndSwap(false, true) {
 		fail(w, http.StatusConflict, "already updating")
 		return
@@ -668,7 +669,7 @@ func (a *App) update(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 	if err := applyUpdate(ctx, latest, exe); err != nil {
-		fail(w, http.StatusBadGateway, "couldn't update: "+err.Error())
+		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
 

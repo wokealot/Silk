@@ -1,3 +1,8 @@
+# 2.0.2
+
+- Fixed the update popup saying "Silk undefined is out", and the What's new button not opening.
+- Silk no longer offers an update while that version is still being built, which caused "this release has no Silk.exe".
+
 # 2.0.1
 
 - Fixed the plugin sitting on "Checking" for minutes. Silk now remembers what each id is, so a place is only looked up once, and runs reuse it too.

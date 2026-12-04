@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -108,5 +109,25 @@ func TestSyncPluginRefreshesOutdatedInstall(t *testing.T) {
 	}
 	if syncPlugin(dir, []byte("new")) {
 		t.Fatal("rewrote a plugin that was already current")
+	}
+}
+
+func TestOfferWaitsForTheExe(t *testing.T) {
+	building := release{Tag: "v9.0.0", URL: "https://github.com/wokealot/Silk/releases/tag/v9.0.0"}
+	if offer(building, "2.0.0") != nil {
+		t.Fatal("a release that's still building shouldn't be offered")
+	}
+	ready := building
+	ready.Assets = []asset{{Name: "Silk.exe"}}
+	got := offer(ready, "2.0.0")
+	if got == nil {
+		t.Fatal("a finished newer release should be offered")
+	}
+	b, _ := json.Marshal(got)
+	if string(b) != `{"tag":"v9.0.0","url":"https://github.com/wokealot/Silk/releases/tag/v9.0.0"}` {
+		t.Fatalf("got %s", b)
+	}
+	if offer(ready, "9.0.0") != nil {
+		t.Fatal("the same version shouldn't be offered")
 	}
 }
