@@ -343,6 +343,18 @@ func (r *Run) FailedIDs() []int64 {
 	return ids
 }
 
+func (r *Run) FailReasons() map[string]int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[string]int{}
+	for _, it := range r.items {
+		if it.State == StateFailed {
+			out[it.Reason]++
+		}
+	}
+	return out
+}
+
 func (r *Run) log(level, msg string) {
 	r.emit(Event{Kind: "log", Level: level, Log: msg})
 }
@@ -697,12 +709,36 @@ func (r *Run) info(chunk []*item, typeIDs []int32, label string) []*item {
 		r.set(it, StateInfo)
 	}
 
-	infos, bad, err := r.lookup(ids(chunk))
-	if err != nil {
-		for _, it := range chunk {
-			r.failErr(it, err)
+	var infos []roblox.AssetInfo
+	var bad, unknown []int64
+	for _, id := range ids(chunk) {
+		n, ok := r.st.Note(id)
+		switch {
+		case !ok:
+			unknown = append(unknown, id)
+		case n.Missing:
+			bad = append(bad, id)
+		default:
+			infos = append(infos, roblox.AssetInfo{ID: id, Name: n.Name, TypeID: n.TypeID, CreatorType: n.CreatorType, CreatorID: n.CreatorID})
 		}
-		return nil
+	}
+	if len(unknown) > 0 {
+		found, missing, err := r.lookup(unknown)
+		if err != nil {
+			for _, it := range chunk {
+				r.failErr(it, err)
+			}
+			return nil
+		}
+		learned := make(map[int64]store.AssetNote, len(unknown))
+		for _, id := range missing {
+			learned[id] = store.AssetNote{Missing: true}
+		}
+		for _, in := range found {
+			learned[in.ID] = store.AssetNote{Name: in.Name, TypeID: in.TypeID, CreatorType: in.CreatorType, CreatorID: in.CreatorID}
+		}
+		r.st.SaveNotes(learned)
+		infos, bad = append(infos, found...), append(bad, missing...)
 	}
 
 	invalid := make(map[int64]bool, len(bad))

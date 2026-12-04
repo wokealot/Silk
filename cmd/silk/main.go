@@ -119,7 +119,11 @@ func main() {
 	if err != nil {
 		fatal("Silk could not open its data folder: " + err.Error())
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "silk.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	logPath := filepath.Join(dir, "silk.log")
+	if info, err := os.Stat(logPath); err == nil && info.Size() > 1<<20 {
+		os.Rename(logPath, filepath.Join(dir, "silk.old.log"))
+	}
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err == nil {
 		log.SetOutput(f)
 	}

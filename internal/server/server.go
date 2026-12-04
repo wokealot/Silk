@@ -106,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /runs/{id}/results", s.results)
 	mux.HandleFunc("POST /check", s.check)
 	mux.HandleFunc("GET /targets", s.targets)
+	mux.HandleFunc("POST /known", s.known)
 	return mux
 }
 
@@ -303,6 +304,29 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (s *Server) known(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		reason(w, http.StatusBadRequest, "bad request")
+		return
+	}
+
+	kinds := map[string]string{}
+	for _, id := range b.IDs {
+		n, ok := s.st.Note(id)
+		switch {
+		case !ok:
+		case n.Missing:
+			kinds[strconv.FormatInt(id, 10)] = "none"
+		default:
+			kinds[strconv.FormatInt(id, 10)] = pipeline.KindOf(n.TypeID)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"kinds": kinds})
+}
+
 func (s *Server) results(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	run := s.runs[r.PathValue("id")]
@@ -327,6 +351,12 @@ func (s *Server) results(w http.ResponseWriter, r *http.Request) {
 		"total":   snap.Total,
 		"handled": snap.Done + snap.Failed + snap.Skipped,
 		"failed":  snap.Failed,
+		"reasons": func() map[string]int {
+			if !done {
+				return map[string]int{}
+			}
+			return run.FailReasons()
+		}(),
 		"failedIds": func() []int64 {
 			if !done {
 				return []int64{}

@@ -17,6 +17,15 @@ type CheckItem struct {
 	Status string `json:"status"`
 }
 
+func KindOf(typeID int32) string {
+	for kind, spec := range assetTypes {
+		if slices.Contains(spec.TypeIDs, typeID) {
+			return kind
+		}
+	}
+	return "none"
+}
+
 func checkInfo(ctx context.Context, api API, ids []int64) ([]roblox.AssetInfo, []int64, error) {
 	for tries := 0; ; tries++ {
 		if err := infoBucket.Wait(ctx); err != nil {

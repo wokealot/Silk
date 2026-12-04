@@ -713,3 +713,37 @@ func TestCheckRemembersWhatEachIDIs(t *testing.T) {
 		}
 	}
 }
+
+func TestRunUsesWhatCheckLearned(t *testing.T) {
+	f := newFake()
+	f.anim(110000000000030)
+	f.anim(110000000000031)
+	st := openStore(t)
+	api := &strictInfo{fakeAPI: f}
+	ids := []int64{110000000000030, 110000000000031, 16777215, 4294967296}
+	if _, err := Check(context.Background(), api, st, cfg(ids...)); err != nil {
+		t.Fatal(err)
+	}
+
+	api.calls = 0
+	snap := wait(t, Start(context.Background(), api, st, cfg(ids...)))
+	if api.calls != 0 {
+		t.Fatalf("run asked Roblox about known ids %d times", api.calls)
+	}
+	if snap.Done != 2 {
+		t.Fatalf("snap %+v", snap)
+	}
+}
+
+func TestFailReasonsAreCounted(t *testing.T) {
+	f := newFake()
+	f.anim(110000000000040)
+	f.anim(110000000000041)
+	f.create = func(roblox.CreateRequest) (roblox.Operation, error) { return roblox.Operation{}, roblox.ErrQuota }
+	r := Start(context.Background(), f, openStore(t), cfg(110000000000040, 110000000000041))
+	wait(t, r)
+	got := r.FailReasons()
+	if len(got) != 1 || got["Out of sound uploads this month"] != 2 {
+		t.Fatalf("got %+v", got)
+	}
+}

@@ -27,6 +27,7 @@ func TestEveryPluginRouteReachesTheServer(t *testing.T) {
 		{"POST", "/runs"},
 		{"GET", "/runs/abc/results"},
 		{"POST", "/check"},
+		{"POST", "/known"},
 		{"GET", "/targets"},
 	} {
 		req := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))

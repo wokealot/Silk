@@ -360,3 +360,32 @@ func TestRetryNeedsFailures(t *testing.T) {
 		t.Fatal("retry with nothing failed should fail")
 	}
 }
+
+func TestKnownOnlyAnswersFromMemory(t *testing.T) {
+	s, srv := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "uk"})
+	s.st.SaveNotes(map[int64]store.AssetNote{
+		11000000001: {Name: "a", TypeID: 24},
+		11000000002: {Name: "s", TypeID: 3},
+		11000000003: {Missing: true},
+		11000000004: {Name: "model", TypeID: 10},
+	})
+	b, _ := json.Marshal(map[string]any{"ids": []int64{11000000001, 11000000002, 11000000003, 11000000004, 11000000005}})
+	resp, err := http.Post(srv.URL+"/known", "application/json", bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Kinds map[string]string `json:"kinds"`
+	}
+	json.NewDecoder(resp.Body).Decode(&out)
+	want := map[string]string{"11000000001": "Animation", "11000000002": "Sound", "11000000003": "none", "11000000004": "none"}
+	if resp.StatusCode != 200 || len(out.Kinds) != len(want) {
+		t.Fatalf("code %d got %+v", resp.StatusCode, out.Kinds)
+	}
+	for id, kind := range want {
+		if out.Kinds[id] != kind {
+			t.Fatalf("%s: got %q want %q", id, out.Kinds[id], kind)
+		}
+	}
+}
