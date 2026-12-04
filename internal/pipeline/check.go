@@ -78,35 +78,55 @@ func Check(ctx context.Context, api API, st *store.Store, cfg Config) ([]CheckIt
 		lookup = append(lookup, id)
 	}
 
+	label := func(c *CheckItem, n store.AssetNote) {
+		if n.Missing {
+			c.Status = "notAsset"
+			return
+		}
+		c.Name = n.Name
+		_, cached := st.MapGet(c.ID, target)
+		switch {
+		case !slices.Contains(spec.TypeIDs, n.TypeID):
+			c.Status = "wrongType"
+		case fmt.Sprintf("%s:%d", n.CreatorType, n.CreatorID) == target || n.CreatorID == 1:
+			c.Status = "yours"
+		case cached:
+			c.Status = "reuploaded"
+		default:
+			c.Status = "upload"
+		}
+	}
+
+	unknown := lookup[:0:0]
+	for _, id := range lookup {
+		if n, ok := st.Note(id); ok {
+			label(&out[index[id]], n)
+			continue
+		}
+		unknown = append(unknown, id)
+	}
+	lookup = unknown
+	learned := map[int64]store.AssetNote{}
+
 	for start := 0; start < len(lookup); start += 50 {
 		chunk := lookup[start:min(start+50, len(lookup))]
-		infos, bad, err := checkInfo(ctx, api, chunk)
+		infos, _, err := checkInfo(ctx, api, chunk)
 		if err != nil {
+			st.SaveNotes(learned)
 			return nil, err
 		}
-		for _, id := range bad {
-			out[index[id]].Status = "notAsset"
-		}
 		for _, in := range infos {
-			c := &out[index[in.ID]]
-			c.Name = in.Name
-			_, cached := st.MapGet(in.ID, target)
-			switch {
-			case !slices.Contains(spec.TypeIDs, in.TypeID):
-				c.Status = "wrongType"
-			case fmt.Sprintf("%s:%d", in.CreatorType, in.CreatorID) == target || in.CreatorID == 1:
-				c.Status = "yours"
-			case cached:
-				c.Status = "reuploaded"
-			default:
-				c.Status = "upload"
-			}
+			n := store.AssetNote{Name: in.Name, TypeID: in.TypeID, CreatorType: in.CreatorType, CreatorID: in.CreatorID}
+			learned[in.ID] = n
+			label(&out[index[in.ID]], n)
 		}
 		for _, id := range chunk {
 			if out[index[id]].Status == "" {
+				learned[id] = store.AssetNote{Missing: true}
 				out[index[id]].Status = "notAsset"
 			}
 		}
 	}
+	st.SaveNotes(learned)
 	return out, nil
 }

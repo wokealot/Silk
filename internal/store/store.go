@@ -42,8 +42,9 @@ type RunRecord struct {
 type Store struct {
 	Dir string
 
-	mu  sync.Mutex
-	ids map[string]map[int64]int64
+	mu    sync.Mutex
+	ids   map[string]map[int64]int64
+	notes map[int64]AssetNote
 }
 
 type settingsFile struct {
@@ -56,9 +57,12 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "history"), 0o700); err != nil {
 		return nil, err
 	}
-	s := &Store{Dir: dir, ids: map[string]map[int64]int64{}}
+	s := &Store{Dir: dir, ids: map[string]map[int64]int64{}, notes: map[int64]AssetNote{}}
 	if b, err := os.ReadFile(filepath.Join(dir, "map.json")); err == nil {
 		json.Unmarshal(b, &s.ids)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "assets.json")); err == nil {
+		json.Unmarshal(b, &s.notes)
 	}
 	return s, nil
 }

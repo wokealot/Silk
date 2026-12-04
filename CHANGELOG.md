@@ -1,3 +1,8 @@
+# 2.0.1
+
+- Fixed the plugin sitting on "Checking" for minutes. Silk now remembers what each id is, so a place is only looked up once.
+- Each type only lists its own ids. Numbers from scripts that aren't animations (or sounds, meshes, images) are left out instead of showing as "Wrong type".
+
 # 2.0.0
 
 A big rework of the app and the plugin.

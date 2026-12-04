@@ -675,3 +675,41 @@ func TestSuspendKeepsTheRestForResume(t *testing.T) {
 		t.Fatalf("active %+v ok=%v", a, ok)
 	}
 }
+
+func TestCheckRemembersWhatEachIDIs(t *testing.T) {
+	f := newFake()
+	f.anim(110000000000020)
+	f.info[110000000000022] = roblox.AssetInfo{ID: 110000000000022, Name: "Song", TypeID: 3, CreatorType: "User", CreatorID: 77}
+	st := openStore(t)
+	api := &strictInfo{fakeAPI: f}
+	ids := []int64{110000000000020, 110000000000022, 16777215, 4294967296}
+
+	first, err := Check(context.Background(), api, st, cfg(ids...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if api.calls == 0 {
+		t.Fatal("first check should ask Roblox")
+	}
+
+	reopened, err := store.Open(st.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api.calls = 0
+	second, err := Check(context.Background(), api, reopened, cfg(ids...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if api.calls != 0 {
+		t.Fatalf("second check asked Roblox %d times, want 0", api.calls)
+	}
+	if len(second) != len(first) {
+		t.Fatalf("got %+v want %+v", second, first)
+	}
+	for i := range first {
+		if first[i] != second[i] {
+			t.Fatalf("item %d: got %+v want %+v", i, second[i], first[i])
+		}
+	}
+}

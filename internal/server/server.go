@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"sync"
@@ -286,7 +287,9 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 	if b.IsGroup {
 		cfg.CreatorType, cfg.CreatorID = "Group", b.CreatorID
 	}
+	began := time.Now()
 	items, err := pipeline.Check(r.Context(), s.api, s.st, cfg)
+	log.Printf("check %s: %d ids in %s", b.AssetType, len(b.IDs), time.Since(began).Round(time.Millisecond))
 	if err != nil {
 		reason(w, http.StatusBadGateway, "couldn't check the ids with Roblox: "+err.Error())
 		return

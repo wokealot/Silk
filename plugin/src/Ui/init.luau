@@ -29,10 +29,9 @@ local Tags = {
 	upload = "New",
 	reuploaded = "Done before",
 	yours = "Yours",
-	notAsset = "Not an asset",
-	wrongType = "Wrong type",
 }
 local Wanted = { upload = true, reuploaded = true }
+local Matching = { upload = true, reuploaded = true, yours = true }
 local Words = { Animation = "animations", Sound = "sounds", Mesh = "meshes", Image = "images" }
 local Titles = { Review = "Review", Targets = "Upload to", Quota = "Not enough sound uploads", Swapped = "Swapped" }
 local MaxRows = 300
@@ -726,7 +725,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		LastFound, LastKind = Current.Found, Current.Kind
 		Begin(Current.Found, Ids, Current.Kind, OnDone, Held)
 		if Busy:Get() and Current.Skipped > 0 then
-			Message:Set(`Sent {#Ids} ids to Silk. Skipped {Current.Skipped} that are yours, not {Words[Current.Kind]}, or broken.`)
+			Message:Set(`Sent {#Ids} {Words[Current.Kind]} to Silk. Skipped {Current.Skipped} that are already yours.`)
 		end
 	end
 
@@ -813,8 +812,16 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		local Choice = {}
 		local Chosen = {}
 		local Statuses = {}
+		local Kept = {}
+		local Instances = 0
 		local Skipped = 0
 		for _, Item in ItemsOrReason do
+			if not Matching[Item.Status] then
+				continue
+			end
+
+			table.insert(Kept, Item)
+			Instances += #Found[Item.Id]
 			Statuses[Item.Id] = Item.Status
 			Choice[Item.Id] = Wanted[Item.Status] == true
 			if Choice[Item.Id] then
@@ -824,15 +831,21 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			end
 		end
 
+		local Other = #ItemsOrReason - #Kept
 		Message:Set("")
-		if ReviewFirst:Get() and not OnDone then
-			Picked:Set(Choice)
-			Overlay:Set({ Mode = "Review", Found = Found, Kind = Kind, Items = ItemsOrReason, Stats = Result, Statuses = Statuses, QuotaLeft = QuotaLeft })
+		if #Kept == 0 and not OnDone then
+			Message:Set(`No {Words[Kind]} found. The {Other} other ids in this place aren't {Words[Kind]}.`)
 			return
 		end
 
 		if #Chosen == 0 and not OnDone then
-			Message:Set(`Nothing to reupload. All {Skipped} ids are yours, not {Words[Kind]}, or broken.`)
+			Message:Set(`Nothing to reupload. All {Skipped} {Words[Kind]} are already yours.`)
+			return
+		end
+
+		if ReviewFirst:Get() and not OnDone then
+			Picked:Set(Choice)
+			Overlay:Set({ Mode = "Review", Found = Found, Kind = Kind, Items = Kept, Instances = Instances, Other = Other, Statuses = Statuses, QuotaLeft = QuotaLeft })
 			return
 		end
 
@@ -1017,7 +1030,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return `{#Current.Items} instances got new ids. Click one to select it.{Shown}`
 			end
 
-			return `{#Current.Items} ids in {Current.Stats.Instances} instances. Ids you own, or that aren't {Words[Current.Kind]}, start unchecked.`
+			local Left = if Current.Other > 0 then ` Left out {Current.Other} ids that aren't {Words[Current.Kind]}.` else ""
+			return `{#Current.Items} {Words[Current.Kind]} in {Current.Instances} instances. Ones you already own start unchecked.{Left}`
 		end),
 	}
 	Thread:Configure(Preview.Tools) {
