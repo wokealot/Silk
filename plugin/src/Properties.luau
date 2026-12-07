@@ -1,3 +1,4 @@
+local Maps = { "ColorMapContent", "ColorMap", "NormalMapContent", "NormalMap", "MetalnessMapContent", "MetalnessMap", "RoughnessMapContent", "RoughnessMap" }
 local Sky = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp", "SunTextureId", "MoonTextureId" }
 
 return table.freeze({
@@ -24,6 +25,14 @@ return table.freeze({
 		MeshPart = { "TextureContent", "TextureID" },
 		SpecialMesh = { "TextureContent", "TextureId" },
 		FileMesh = { "TextureContent", "TextureId" },
+		SurfaceAppearance = Maps,
+		MaterialVariant = Maps,
+		ScrollingFrame = { "TopImageContent", "TopImage", "MidImageContent", "MidImage", "BottomImageContent", "BottomImage" },
+		ImageHandleAdornment = { "Image" },
+		Shirt = { "ShirtTemplate" },
+		Pants = { "PantsTemplate" },
+		ShirtGraphic = { "Graphic" },
+		Tool = { "TextureContent", "TextureId" },
 		Sky = Sky,
 	},
 })

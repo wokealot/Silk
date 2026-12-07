@@ -262,7 +262,8 @@ function Link.Destroy(self : Link)
 end
 
 return Link
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3"><Properties><string name="Name">Properties</string><ProtectedString name="Source"><![CDATA[local Sky = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp", "SunTextureId", "MoonTextureId" }
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3"><Properties><string name="Name">Properties</string><ProtectedString name="Source"><![CDATA[local Maps = { "ColorMapContent", "ColorMap", "NormalMapContent", "NormalMap", "MetalnessMapContent", "MetalnessMap", "RoughnessMapContent", "RoughnessMap" }
+local Sky = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp", "SunTextureId", "MoonTextureId" }
 
 return table.freeze({
 	Animation = {
@@ -288,6 +289,14 @@ return table.freeze({
 		MeshPart = { "TextureContent", "TextureID" },
 		SpecialMesh = { "TextureContent", "TextureId" },
 		FileMesh = { "TextureContent", "TextureId" },
+		SurfaceAppearance = Maps,
+		MaterialVariant = Maps,
+		ScrollingFrame = { "TopImageContent", "TopImage", "MidImageContent", "MidImage", "BottomImageContent", "BottomImage" },
+		ImageHandleAdornment = { "Image" },
+		Shirt = { "ShirtTemplate" },
+		Pants = { "PantsTemplate" },
+		ShirtGraphic = { "Graphic" },
+		Tool = { "TextureContent", "TextureId" },
 		Sky = Sky,
 	},
 })
@@ -555,9 +564,14 @@ local function SwapMeshPart(Part : MeshPart, NewId : number)
 		RenderFidelity = Part.RenderFidelity,
 	})
 
-	Temp.TextureContent = Part.TextureContent
+	local Texture = Part.TextureContent
+	local DoubleSided = Part.DoubleSided
+
 	Part:ApplyMesh(Temp)
 	Temp:Destroy()
+
+	Part.TextureContent = Texture
+	Part.DoubleSided = DoubleSided
 end
 
 local function SwapContent(Item : Instance, Name : string, Value : Content, OldId : number, NewId : number)
@@ -787,10 +801,10 @@ local Words = { Animation = "animations", Sound = "sounds", Mesh = "meshes", Ima
 local Titles = { Targets = "Upload to", Quota = "Not enough sound uploads" }
 
 local ImageKinds = {
-	{ Name = "Decals", Classes = { "Decal", "Texture" } },
-	{ Name = "UI", Classes = { "ImageLabel", "ImageButton" } },
+	{ Name = "Decals", Classes = { "Decal", "Texture", "Shirt", "Pants", "ShirtGraphic" } },
+	{ Name = "UI", Classes = { "ImageLabel", "ImageButton", "ScrollingFrame", "ImageHandleAdornment", "Tool" } },
 	{ Name = "Particles", Classes = { "ParticleEmitter", "Beam", "Trail" } },
-	{ Name = "Meshes", Classes = { "MeshPart", "SpecialMesh", "FileMesh" } },
+	{ Name = "Meshes", Classes = { "MeshPart", "SpecialMesh", "FileMesh", "SurfaceAppearance", "MaterialVariant" } },
 	{ Name = "Sky", Classes = { "Sky" } },
 }
 local DefaultKinds = { Decals = true, UI = true, Particles = true, Meshes = true, Sky = true }

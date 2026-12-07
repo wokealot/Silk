@@ -31,10 +31,10 @@ local Words = { Animation = "animations", Sound = "sounds", Mesh = "meshes", Ima
 local Titles = { Targets = "Upload to", Quota = "Not enough sound uploads" }
 
 local ImageKinds = {
-	{ Name = "Decals", Classes = { "Decal", "Texture" } },
-	{ Name = "UI", Classes = { "ImageLabel", "ImageButton" } },
+	{ Name = "Decals", Classes = { "Decal", "Texture", "Shirt", "Pants", "ShirtGraphic" } },
+	{ Name = "UI", Classes = { "ImageLabel", "ImageButton", "ScrollingFrame", "ImageHandleAdornment", "Tool" } },
 	{ Name = "Particles", Classes = { "ParticleEmitter", "Beam", "Trail" } },
-	{ Name = "Meshes", Classes = { "MeshPart", "SpecialMesh", "FileMesh" } },
+	{ Name = "Meshes", Classes = { "MeshPart", "SpecialMesh", "FileMesh", "SurfaceAppearance", "MaterialVariant" } },
 	{ Name = "Sky", Classes = { "Sky" } },
 }
 local DefaultKinds = { Decals = true, UI = true, Particles = true, Meshes = true, Sky = true }

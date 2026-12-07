@@ -6,7 +6,8 @@ local function Mod(Name, Source)
 	M.Parent = Box
 	return M
 end
-local PropertiesModule = Mod("Properties", [==[local Sky = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp", "SunTextureId", "MoonTextureId" }
+local PropertiesModule = Mod("Properties", [==[local Maps = { "ColorMapContent", "ColorMap", "NormalMapContent", "NormalMap", "MetalnessMapContent", "MetalnessMap", "RoughnessMapContent", "RoughnessMap" }
+local Sky = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp", "SunTextureId", "MoonTextureId" }
 
 return table.freeze({
 	Animation = {
@@ -32,6 +33,14 @@ return table.freeze({
 		MeshPart = { "TextureContent", "TextureID" },
 		SpecialMesh = { "TextureContent", "TextureId" },
 		FileMesh = { "TextureContent", "TextureId" },
+		SurfaceAppearance = Maps,
+		MaterialVariant = Maps,
+		ScrollingFrame = { "TopImageContent", "TopImage", "MidImageContent", "MidImage", "BottomImageContent", "BottomImage" },
+		ImageHandleAdornment = { "Image" },
+		Shirt = { "ShirtTemplate" },
+		Pants = { "PantsTemplate" },
+		ShirtGraphic = { "Graphic" },
+		Tool = { "TextureContent", "TextureId" },
 		Sky = Sky,
 	},
 })
@@ -301,8 +310,14 @@ local function SwapMeshPart(Part : MeshPart, NewId : number)
 		RenderFidelity = Part.RenderFidelity,
 	})
 
+	local Texture = Part.TextureContent
+	local DoubleSided = Part.DoubleSided
+
 	Part:ApplyMesh(Temp)
 	Temp:Destroy()
+
+	Part.TextureContent = Texture
+	Part.DoubleSided = DoubleSided
 end
 
 local function SwapContent(Item : Instance, Name : string, Value : Content, OldId : number, NewId : number)

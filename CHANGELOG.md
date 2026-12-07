@@ -1,6 +1,7 @@
 # 2.1.1
 
 - Fixed MeshParts losing their texture when their mesh was reuploaded.
+- Images now also cover SurfaceAppearance, MaterialVariant, ScrollingFrame, clothing templates and tool icons.
 
 # 2.1.0
 

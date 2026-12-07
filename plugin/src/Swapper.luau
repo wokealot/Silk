@@ -20,9 +20,14 @@ local function SwapMeshPart(Part : MeshPart, NewId : number)
 		RenderFidelity = Part.RenderFidelity,
 	})
 
-	Temp.TextureContent = Part.TextureContent
+	local Texture = Part.TextureContent
+	local DoubleSided = Part.DoubleSided
+
 	Part:ApplyMesh(Temp)
 	Temp:Destroy()
+
+	Part.TextureContent = Texture
+	Part.DoubleSided = DoubleSided
 end
 
 local function SwapContent(Item : Instance, Name : string, Value : Content, OldId : number, NewId : number)
