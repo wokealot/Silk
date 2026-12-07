@@ -1,3 +1,7 @@
+# 2.0.4
+
+- The first check of a place is much faster. Numbers that are not real asset ids are dropped in one request instead of being hunted down one by one, and lookups no longer wait between requests.
+
 # 2.0.3
 
 - Fixed the plugin erroring on load ("table index is nil") in 2.0.1 and 2.0.2, which broke the panel.

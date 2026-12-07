@@ -95,7 +95,7 @@ func bucketsFor(key string, l Limits) *keyBuckets {
 		keyed[key] = b
 	}
 	if locateBucket == nil {
-		locateBucket, infoBucket = limit.NewBucket(l.Locate), limit.NewBucket(l.Info)
+		locateBucket, infoBucket = limit.NewBurstBucket(l.Locate, 20), limit.NewBurstBucket(l.Info, 20)
 	}
 	return b
 }

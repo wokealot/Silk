@@ -58,6 +58,24 @@ func checkInfo(ctx context.Context, api API, ids []int64) ([]roblox.AssetInfo, [
 	}
 }
 
+func existing(ctx context.Context, api API, ids []int64) []int64 {
+	if err := locateBucket.Wait(ctx); err != nil {
+		return ids
+	}
+	locs, err := api.Locate(ctx, ids, 0)
+	if err != nil || len(locs) != len(ids) {
+		return ids
+	}
+
+	var real []int64
+	for _, loc := range locs {
+		if loc.Code != 404 {
+			real = append(real, loc.AssetID)
+		}
+	}
+	return real
+}
+
 func Check(ctx context.Context, api API, st *store.Store, cfg Config) ([]CheckItem, error) {
 	spec, ok := assetTypes[cfg.AssetType]
 	if !ok {
@@ -119,7 +137,8 @@ func Check(ctx context.Context, api API, st *store.Store, cfg Config) ([]CheckIt
 
 	for start := 0; start < len(lookup); start += 50 {
 		chunk := lookup[start:min(start+50, len(lookup))]
-		infos, _, err := checkInfo(ctx, api, chunk)
+		real := existing(ctx, api, chunk)
+		infos, _, err := checkInfo(ctx, api, real)
 		if err != nil {
 			st.SaveNotes(learned)
 			return nil, err

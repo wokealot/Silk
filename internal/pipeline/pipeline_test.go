@@ -747,3 +747,40 @@ func TestFailReasonsAreCounted(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestCheckDropsMissingIDsBeforeLookup(t *testing.T) {
+	f := newFake()
+	var ids []int64
+	for i := int64(0); i < 40; i++ {
+		f.anim(110000000000100 + i)
+		ids = append(ids, 110000000000100+i, 4294967296+i)
+	}
+	f.locate = func(ids []int64, place int64) ([]roblox.Location, error) {
+		out := make([]roblox.Location, len(ids))
+		for i, id := range ids {
+			out[i] = roblox.Location{AssetID: id, URL: "u"}
+			if _, ok := f.info[id]; !ok {
+				out[i] = roblox.Location{AssetID: id, Code: 404, Error: "Request asset was not found"}
+			}
+		}
+		return out, nil
+	}
+	api := &strictInfo{fakeAPI: f}
+	c := cfg(ids[:50]...)
+	items, err := Check(context.Background(), api, openStore(t), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if api.calls != 1 {
+		t.Fatalf("asked for info %d times, want 1", api.calls)
+	}
+	missing := 0
+	for _, it := range items {
+		if it.Status == "notAsset" {
+			missing++
+		}
+	}
+	if missing != 25 {
+		t.Fatalf("missing %d, want 25", missing)
+	}
+}

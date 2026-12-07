@@ -7,7 +7,8 @@ import (
 )
 
 type Bucket struct {
-	base time.Duration
+	base  time.Duration
+	burst time.Duration
 
 	mu     sync.Mutex
 	gap    time.Duration
@@ -21,18 +22,30 @@ func NewBucket(perMinute int) *Bucket {
 	return &Bucket{base: gap, gap: gap}
 }
 
+func NewBurstBucket(perMinute, burst int) *Bucket {
+	b := NewBucket(perMinute)
+	b.burst = time.Duration(burst)
+	return b
+}
+
 func (b *Bucket) reserve() time.Time {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	slot := time.Now()
-	if b.next.After(slot) {
-		slot = b.next
+	now := time.Now()
+	if banked := now.Add(-b.burst * b.gap); b.next.Before(banked) {
+		b.next = banked
+	}
+
+	slot := b.next
+	if now.After(slot) {
+		slot = now
 	}
 	if b.paused.After(slot) {
 		slot = b.paused
+		b.next = slot
 	}
-	b.next = slot.Add(b.gap)
+	b.next = b.next.Add(b.gap)
 	return slot
 }
 

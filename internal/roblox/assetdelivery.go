@@ -13,6 +13,7 @@ type Location struct {
 	AssetID int64
 	URL     string
 	Error   string
+	Code    int
 }
 
 func (c *Client) Locate(ctx context.Context, ids []int64, placeID int64) ([]Location, error) {
@@ -52,6 +53,7 @@ func (c *Client) Locate(ctx context.Context, ids []int64, placeID int64) ([]Loca
 			Location string `json:"location"`
 		} `json:"locations"`
 		Errors []struct {
+			Code    int    `json:"code"`
 			Message string `json:"message"`
 		} `json:"errors"`
 	}
@@ -67,6 +69,7 @@ func (c *Client) Locate(ctx context.Context, ids []int64, placeID int64) ([]Loca
 		}
 		if len(r.Errors) > 0 {
 			loc.Error = r.Errors[0].Message
+			loc.Code = r.Errors[0].Code
 		}
 		byID[r.RequestID] = loc
 	}
