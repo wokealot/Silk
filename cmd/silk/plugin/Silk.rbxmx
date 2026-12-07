@@ -8,7 +8,7 @@ local Faye = require(script.Packages.Faye)
 local Trove = require(script.Packages.Trove)
 local Ui = require(script.Ui)
 
-local Version = "2.1.0"
+local Version = "2.1.1"
 
 local Cleaner = Trove.new()
 local Toolbar = plugin:CreateToolbar("Silk")
@@ -555,6 +555,7 @@ local function SwapMeshPart(Part : MeshPart, NewId : number)
 		RenderFidelity = Part.RenderFidelity,
 	})
 
+	Temp.TextureContent = Part.TextureContent
 	Part:ApplyMesh(Temp)
 	Temp:Destroy()
 end

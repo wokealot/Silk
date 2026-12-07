@@ -20,6 +20,7 @@ local function SwapMeshPart(Part : MeshPart, NewId : number)
 		RenderFidelity = Part.RenderFidelity,
 	})
 
+	Temp.TextureContent = Part.TextureContent
 	Part:ApplyMesh(Temp)
 	Temp:Destroy()
 end

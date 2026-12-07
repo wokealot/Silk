@@ -1,3 +1,7 @@
+# 2.1.1
+
+- Fixed MeshParts losing their texture when their mesh was reuploaded.
+
 # 2.1.0
 
 - Added a Cancel button to the plugin. It stops a check or a running reupload.
