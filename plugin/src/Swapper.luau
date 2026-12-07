@@ -22,12 +22,14 @@ local function SwapMeshPart(Part : MeshPart, NewId : number)
 
 	local Texture = Part.TextureContent
 	local DoubleSided = Part.DoubleSided
+	local Size = Part.Size
 
 	Part:ApplyMesh(Temp)
 	Temp:Destroy()
 
 	Part.TextureContent = Texture
 	Part.DoubleSided = DoubleSided
+	Part.Size = Size
 end
 
 local function SwapContent(Item : Instance, Name : string, Value : Content, OldId : number, NewId : number)

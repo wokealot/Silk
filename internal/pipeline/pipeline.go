@@ -920,7 +920,9 @@ func (r *Run) transfer(it *item, url string) {
 	if acquire(ctx, r.upSlots) != nil {
 		return
 	}
-	defer func() { <-r.upSlots }()
+	var once sync.Once
+	release := func() { once.Do(func() { <-r.upSlots }) }
+	defer release()
 	r.set(it, StateUpload)
 
 	req := roblox.CreateRequest{AssetType: spec.CloudType, Name: it.Name, ContentType: contentType, Data: data}
@@ -972,6 +974,7 @@ func (r *Run) transfer(it *item, url string) {
 	}
 
 	newID := op.AssetID
+	release()
 	if spec.CloudType == "Decal" {
 		if newID, err = r.uploadedImage(ctx, it, op.AssetID); err != nil {
 			if ctx.Err() == nil {

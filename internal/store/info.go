@@ -17,7 +17,7 @@ type AssetNote struct {
 
 const (
 	noteLife    = 30 * 24 * time.Hour
-	missingLife = 7 * 24 * time.Hour
+	missingLife = 24 * time.Hour
 )
 
 func (n AssetNote) fresh(now time.Time) bool {
