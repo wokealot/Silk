@@ -1,3 +1,9 @@
+# 2.1.0
+
+- Added a Cancel button to the plugin. It stops a check or a running reupload.
+- Removed the review step. Reupload now checks and uploads straight away.
+- Removed "Retry failed" and "Show swapped" from the plugin. Pressing Reupload again retries anything that failed.
+
 # 2.0.4
 
 - The first check of a place is much faster. Numbers that are not real asset ids are dropped in one request instead of being hunted down one by one, and lookups no longer wait between requests.
