@@ -28,8 +28,7 @@ local DefaultSources = { Scripts = true, Strings = true, Numbers = false }
 local Wanted = { upload = true, reuploaded = true }
 local Matching = { upload = true, reuploaded = true, yours = true }
 local Words = { Animation = "animations", Sound = "sounds", Mesh = "meshes", Image = "images" }
-local Titles = { Targets = "Upload to", Quota = "Not enough sound uploads", Swapped = "Swapped" }
-local MaxRows = 300
+local Titles = { Targets = "Upload to", Quota = "Not enough sound uploads" }
 
 local ImageKinds = {
 	{ Name = "Decals", Classes = { "Decal", "Texture" } },
@@ -152,11 +151,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local HoverAll = Thread:Value(false)
 	local Overlay = Thread:Value(nil)
 	local Shown = Thread:Value(Widget.Enabled)
-	local Swapped = Thread:Value({})
 	local Chain = Thread:Value("")
 	local TargetKey = `Target{game.PlaceId}`
 	local Target = Thread:Value(Setting(Plugin, TargetKey, nil))
-	local FailedIds = Thread:Value({})
 	local Undoable = Thread:Value(0)
 	local Phase = Thread:Value({ Step = "", From = "" })
 
@@ -612,32 +609,12 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	end
 
 	local Starting = false
-	local SwappedList: { Instance } = {}
-	local SwappedSeen: { [Instance]: boolean } = {}
-
-	local function ResetSwapped()
-		SwappedList, SwappedSeen = {}, {}
-		Swapped:Set({})
-	end
-
 	type Entry = { Found: Scanner.Found, Kind: string, Pairs: { Swapper.Pair } }
 	local History: { Entry } = {}
 
 	local function Fresh()
-		ResetSwapped()
 		table.clear(History)
 		Undoable:Set(0)
-	end
-
-	local function Track(Found : Scanner.Found, Pairs : { Swapper.Pair })
-		for _, Pair in Pairs do
-			for _, Item in Found[Pair.OldId] or {} do
-				if not SwappedSeen[Item] then
-					SwappedSeen[Item] = true
-					table.insert(SwappedList, Item)
-				end
-			end
-		end
 	end
 
 	local function Begin(Found : Scanner.Found, Ids : { number }, Kind : string, OnDone : ((number) -> ())?, Held : { number }?)
@@ -691,7 +668,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 		Busy:Set(true)
 		Running = RunIdOrReason
-		FailedIds:Set({})
 		Progress:Set(0)
 		ProgressLabel:Set("Reuploading")
 		ProgressNumbers:Set(`0 / {#Ids}`)
@@ -708,7 +684,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 				local Changed, Problems = Swapper.Swap(Found, Kind, Update.Pairs)
 				Swaps += Changed
-				Track(Found, Update.Pairs)
 				for _, Problem in Problems do
 					warn(`Silk couldn't swap {Problem}`)
 				end
@@ -730,7 +705,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 			Busy:Set(false)
 			Running = nil
-			Swapped:Set(table.clone(SwappedList))
 			Rescan()
 			if Update.State == "Lost" then
 				Chain:Set("")
@@ -739,10 +713,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return
 			end
 
-			FailedIds:Set(Update.FailedIds)
 			ProgressLabel:Set(if Update.State == "Cancelled" then "Cancelled" else "Done")
 			if Update.Failed > 0 then
-				Say(`Updated {Swaps} instances. {Update.Failed} failed: {Why(Update.Reasons)}.{Waiting}`, true)
+				Say(`Updated {Swaps} instances. {Update.Failed} failed: {Why(Update.Reasons)}. Reupload again to retry them.{Waiting}`, true)
 			else
 				Say(`Updated {Swaps} instances.{Waiting}`)
 			end
@@ -758,9 +731,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end)
 	end
 
-	local LastFound: Scanner.Found = {}
-	local LastKind = "Animation"
-
 	type Plan = { Found: Scanner.Found, Kind: string, Ids: { number }, Statuses: { [number]: string }, QuotaLeft: number?, Skipped: number }
 
 	local function Send(Current : Plan, Ids : { number }, OnDone : ((number) -> ())?, Held : { number }?)
@@ -771,7 +741,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			return
 		end
 
-		LastFound, LastKind = Current.Found, Current.Kind
 		Begin(Current.Found, Ids, Current.Kind, OnDone, Held)
 		if Busy:Get() and Current.Skipped > 0 then
 			Say(`Sent {#Ids} {Words[Current.Kind]} to Silk. Skipped {Current.Skipped} that are already yours.`)
@@ -1052,11 +1021,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return `This run has {Current.New} new sounds but you have {Left} uploads left this month. Silk uploads the first {Left} and keeps the other {Current.New - Left} for after your quota resets.`
 			end
 
-			if Current.Mode == "Swapped" then
-				local Shown = if #Current.Items > MaxRows then ` Showing the first {MaxRows}.` else ""
-				return `{#Current.Items} instances got new ids. Click one to select it.{Shown}`
-			end
-
 			return ""
 		end),
 	}
@@ -1077,20 +1041,11 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return if #Kept == 0 then "Save for after the reset" else `Upload {#Kept}`
 			end
 
-			if Current.Mode == "Swapped" then
-				return "Select all"
-			end
-
 			return ""
 		end),
 		Activated = function()
 			local Current = Overlay:Get()
 			if not Current then
-				return
-			end
-
-			if Current.Mode == "Swapped" then
-				Selection:Set(Current.Items)
 				return
 			end
 
@@ -1129,22 +1084,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 					end,
 					Activate = function()
 						SetTarget(Choice)
-					end,
-				})
-			end
-		elseif Current.Mode == "Swapped" then
-			for Index, Item in Current.Items do
-				if Index > MaxRows then
-					break
-				end
-
-				table.insert(List, {
-					Label = Item.Name,
-					Sub = Item:GetFullName(),
-					Tag = Item.ClassName,
-					Strong = true,
-					Activate = function()
-						Selection:Set({ Item })
 					end,
 				})
 			end
@@ -1212,29 +1151,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end
 	end)
 
-	Thread:Configure(Body.Retry) {
-		Visible = Thread:Do(function(Grab)
-			return not Grab(Busy) and Grab(Phase).Step == "" and #Grab(FailedIds) > 0
-		end),
-	}
-	Thread:Configure(Body.Retry.Button) {
-		BackgroundColor3 = Color("Base"),
-		TextColor3 = Color("Text"),
-		Text = Thread:Do(function(Grab)
-			return `Retry {#Grab(FailedIds)} failed`
-		end),
-		Activated = function()
-			local Ids = FailedIds:Get()
-			if Busy:Get() or #Ids == 0 then
-				return
-			end
-
-			ResetSwapped()
-			Begin(LastFound, Ids, LastKind)
-		end,
-	}
-	Thread:Configure(Body.Retry.Button.Stroke) { Color = Color("Line") }
-
 	Thread:Configure(Body.Cancel) {
 		Visible = Thread:Do(function(Grab)
 			return Grab(Busy) or Grab(Phase).Step == "Checking"
@@ -1279,8 +1195,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 		table.clear(History)
 		Undoable:Set(0)
-		FailedIds:Set({})
-		ResetSwapped()
 		Rescan()
 		Say(`Put the old ids back on {Changed} instances.`)
 	end
@@ -1296,33 +1210,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Activated = Undo,
 	}
 	Thread:Configure(Body.Undo.Button.Stroke) { Color = Color("Line") }
-
-	Thread:Configure(Body.Swapped) {
-		Visible = Thread:Do(function(Grab)
-			return not Grab(Busy) and Grab(Phase).Step == "" and #Grab(Swapped) > 0
-		end),
-	}
-	Thread:Configure(Body.Swapped.Button) {
-		BackgroundColor3 = Color("Base"),
-		TextColor3 = Color("Text"),
-		Text = Thread:Do(function(Grab)
-			return `Show {#Grab(Swapped)} swapped`
-		end),
-		Activated = function()
-			local Alive = {}
-			for _, Item in Swapped:Get() do
-				if Item.Parent then
-					table.insert(Alive, Item)
-				end
-			end
-			if #Alive == 0 or not Idle() then
-				return
-			end
-
-			Overlay:Set({ Mode = "Swapped", Items = Alive })
-		end,
-	}
-	Thread:Configure(Body.Swapped.Button.Stroke) { Color = Color("Line") }
 
 	local TargetRow = Body.Target.Button
 	Thread:Configure(TargetRow) { BackgroundColor3 = Color("Surface"), Activated = OpenTargets }
