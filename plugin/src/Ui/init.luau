@@ -25,15 +25,10 @@ local AssetTypes = { "Animation", "Sound", "Mesh", "Image" }
 local SourceNames = { "Scripts", "Strings", "Numbers" }
 local DefaultSources = { Scripts = true, Strings = true, Numbers = false }
 
-local Tags = {
-	upload = "New",
-	reuploaded = "Done before",
-	yours = "Yours",
-}
 local Wanted = { upload = true, reuploaded = true }
 local Matching = { upload = true, reuploaded = true, yours = true }
 local Words = { Animation = "animations", Sound = "sounds", Mesh = "meshes", Image = "images" }
-local Titles = { Review = "Review", Targets = "Upload to", Quota = "Not enough sound uploads", Swapped = "Swapped" }
+local Titles = { Targets = "Upload to", Quota = "Not enough sound uploads", Swapped = "Swapped" }
 local MaxRows = 300
 
 local ImageKinds = {
@@ -141,7 +136,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local Sources = Thread:Value(Setting(Plugin, "Sources", DefaultSources))
 	local Places = Thread:Value(Setting(Plugin, "Places", {}))
 	local Kinds = Thread:Value(Setting(Plugin, "ImageKinds", DefaultKinds))
-	local ReviewFirst = Thread:Value(Setting(Plugin, "ReviewFirst", false))
 	local Status = Thread:Value({ Connected = false, Ready = false })
 	local Stats = Thread:Value({ Ids = 0, Instances = 0, Scripts = 0 })
 	local Progress = Thread:Value(0)
@@ -158,7 +152,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local HoverAll = Thread:Value(false)
 	local Overlay = Thread:Value(nil)
 	local Shown = Thread:Value(Widget.Enabled)
-	local Picked = Thread:Value({})
 	local Swapped = Thread:Value({})
 	local Chain = Thread:Value("")
 	local TargetKey = `Target{game.PlaceId}`
@@ -302,6 +295,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		return Allowed
 	end
 
+	local Running: string? = nil
+	local Stopping = false
 	local Scanning = false
 	local Dirty = false
 	local Counts = {}
@@ -519,16 +514,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end)
 	end
 
-	local ReviewRow = Body.Sources.Review
-	Thread:Configure(ReviewRow.Label) { TextColor3 = Color("Text") }
-	Toggle(ReviewRow.Track, function(Grab)
-		return Grab(ReviewFirst)
-	end, function()
-		local Next = not ReviewFirst:Get()
-		ReviewFirst:Set(Next)
-		Plugin:SetSetting("ReviewFirst", Next)
-	end)
-
 	local PlacesFrame = Body.Places
 	local Input = PlacesFrame.Input
 	Thread:Configure(PlacesFrame.Caption) { TextColor3 = Color("Faint") }
@@ -705,6 +690,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end
 
 		Busy:Set(true)
+		Running = RunIdOrReason
 		FailedIds:Set({})
 		Progress:Set(0)
 		ProgressLabel:Set("Reuploading")
@@ -743,6 +729,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			end
 
 			Busy:Set(false)
+			Running = nil
 			Swapped:Set(table.clone(SwappedList))
 			Rescan()
 			if Update.State == "Lost" then
@@ -849,6 +836,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			return
 		end
 
+		Stopping = false
 		local CreatorId, IsGroup = Creator()
 		Phase:Set({ Step = "Checking", From = Phase:Get().From })
 		ProgressLabel:Set(`Checking {#Ids} {Words[Kind]}`)
@@ -861,25 +849,24 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			creatorId = CreatorId,
 			isGroup = IsGroup,
 			pluginVersion = Version,
-		}, function(Checked : number, Total : number)
+		}, function(Checked : number, Total : number): boolean
 			Progress:Set(Checked / Total)
 			ProgressLabel:Set(`Checking {Words[Kind]}`)
 			ProgressNumbers:Set(`{Checked} / {Total}`)
+			return not Stopping
 		end)
 		Progress:Set(0)
 		ProgressNumbers:Set("")
 		Refresh()
 		if not Ok then
 			Chain:Set("")
-			Say(ItemsOrReason, true)
+			Say(ItemsOrReason, not Stopping)
 			return
 		end
 
-		local Choice = {}
 		local Chosen = {}
 		local Statuses = {}
 		local Kept = {}
-		local Instances = 0
 		local Skipped = 0
 		for _, Item in ItemsOrReason do
 			if not Matching[Item.Status] then
@@ -887,10 +874,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			end
 
 			table.insert(Kept, Item)
-			Instances += #Found[Item.Id]
 			Statuses[Item.Id] = Item.Status
-			Choice[Item.Id] = Wanted[Item.Status] == true
-			if Choice[Item.Id] then
+			if Wanted[Item.Status] then
 				table.insert(Chosen, Item.Id)
 			else
 				Skipped += 1
@@ -906,12 +891,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 		if #Chosen == 0 and not OnDone then
 			Say(`Nothing to reupload. All {Skipped} {Words[Kind]} are already yours.`)
-			return
-		end
-
-		if ReviewFirst:Get() and not OnDone then
-			Picked:Set(Choice)
-			Overlay:Set({ Mode = "Review", Found = Found, Kind = Kind, Items = Kept, Instances = Instances, Other = Other, Statuses = Statuses, QuotaLeft = QuotaLeft })
 			return
 		end
 
@@ -1019,24 +998,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Overlay:Set({ Mode = "Targets", Targets = Result })
 	end
 
-	local function PickedIds(): { number }
-		local Ids = {}
-		for Id, On in Picked:Get() do
-			if On then
-				table.insert(Ids, Id)
-			end
-		end
-		return Ids
-	end
-
-	local function SetAll(On : boolean)
-		local Next = {}
-		for Id in Picked:Get() do
-			Next[Id] = On
-		end
-		Picked:Set(Next)
-	end
-
 	local function Mode(Grab : (any) -> any): string?
 		local Current = Grab(Overlay)
 		return Current and Current.Mode
@@ -1068,7 +1029,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	Thread:Configure(Preview.Title) {
 		TextColor3 = Color("Text"),
 		Text = Thread:Do(function(Grab)
-			return Titles[Mode(Grab) or "Review"]
+			return Titles[Mode(Grab) or "Targets"]
 		end),
 	}
 	Thread:Configure(Preview.Summary) {
@@ -1096,27 +1057,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return `{#Current.Items} instances got new ids. Click one to select it.{Shown}`
 			end
 
-			local Left = if Current.Other > 0 then ` Left out {Current.Other} ids that aren't {Words[Current.Kind]}.` else ""
-			local Capped = if #Current.Items > MaxRows then ` Showing the first {MaxRows}, the rest are still included.` else ""
-			return `{#Current.Items} {Words[Current.Kind]} in {Current.Instances} instances. Ones you already own start unchecked.{Left}{Capped}`
+			return ""
 		end),
-	}
-	Thread:Configure(Preview.Tools) {
-		Visible = Thread:Do(function(Grab)
-			return Mode(Grab) == "Review"
-		end),
-	}
-	Thread:Configure(Preview.Tools.All) {
-		TextColor3 = Color("Text"),
-		Activated = function()
-			SetAll(true)
-		end,
-	}
-	Thread:Configure(Preview.Tools.None) {
-		TextColor3 = Color("Text"),
-		Activated = function()
-			SetAll(false)
-		end,
 	}
 	Thread:Configure(Preview.Go) {
 		BackgroundColor3 = Color("Accent"),
@@ -1139,11 +1081,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return "Select all"
 			end
 
-			local Count = 0
-			for _, On in Grab(Picked) do
-				Count += if On then 1 else 0
-			end
-			return if Count == 0 then "Nothing selected" else `Reupload {Count}`
+			return ""
 		end),
 		Activated = function()
 			local Current = Overlay:Get()
@@ -1160,44 +1098,13 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				local Ids, Held = Trim(Current.Plan)
 				Overlay:Set(nil)
 				Send(Current.Plan, Ids, Current.OnDone, Held)
-				return
 			end
-
-			local Ids = PickedIds()
-			if #Ids == 0 then
-				return
-			end
-
-			Overlay:Set(nil)
-			Fresh()
-			Launch({ Found = Current.Found, Kind = Current.Kind, Ids = Ids, Statuses = Current.Statuses, QuotaLeft = Current.QuotaLeft, Skipped = 0 })
 		end,
 	}
 
 	local function Rows(Current : any): { any }
 		local List = {}
-		if Current.Mode == "Review" then
-			for Index, Item in Current.Items do
-				if Index > MaxRows then
-					break
-				end
-
-				table.insert(List, {
-					Label = if Item.Name ~= "" then Item.Name else "Unknown",
-					Sub = tostring(Item.Id),
-					Tag = Tags[Item.Status] or Item.Status,
-					Strong = Wanted[Item.Status] == true,
-					On = function(Get)
-						return Get(Picked)[Item.Id] == true
-					end,
-					Activate = function()
-						local Next = table.clone(Picked:Get())
-						Next[Item.Id] = not Next[Item.Id]
-						Picked:Set(Next)
-					end,
-				})
-			end
-		elseif Current.Mode == "Targets" then
+		if Current.Mode == "Targets" then
 			table.insert(List, {
 				Label = "This place's owner",
 				Sub = "Default",
@@ -1327,6 +1234,26 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end,
 	}
 	Thread:Configure(Body.Retry.Button.Stroke) { Color = Color("Line") }
+
+	Thread:Configure(Body.Cancel) {
+		Visible = Thread:Do(function(Grab)
+			return Grab(Busy) or Grab(Phase).Step == "Checking"
+		end),
+	}
+	Thread:Configure(Body.Cancel.Button) {
+		BackgroundColor3 = Color("Base"),
+		TextColor3 = Color("Text"),
+		Activated = function()
+			if not Running then
+				Stopping = true
+				return
+			end
+
+			ProgressLabel:Set("Cancelling")
+			Connection:Cancel(Running)
+		end,
+	}
+	Thread:Configure(Body.Cancel.Button.Stroke) { Color = Color("Line") }
 
 	local function Undo()
 		if Busy:Get() or Undoable:Get() == 0 then

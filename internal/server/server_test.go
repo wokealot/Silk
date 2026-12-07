@@ -389,3 +389,38 @@ func TestKnownOnlyAnswersFromMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestCancelRoute(t *testing.T) {
+	f := &fake{release: make(chan struct{})}
+	_, srv := setup(t, f, store.Settings{Cookie: "c", UserKey: "uk"})
+	code, out := post(t, srv, runBody(11000000001, 12000000001))
+	if code != 200 {
+		t.Fatalf("code %d %v", code, out)
+	}
+	id := out["id"].(string)
+
+	resp, err := http.Post(srv.URL+"/runs/"+id+"/cancel", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("cancel answered %d", resp.StatusCode)
+	}
+	close(f.release)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		got := results(t, srv, id, 0)
+		if got["done"] == true {
+			if got["state"] != "Cancelled" {
+				t.Fatalf("state %v", got["state"])
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("never done: %v", got)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

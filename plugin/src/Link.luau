@@ -102,7 +102,7 @@ function Link.Start(self : Link, Body : { [string]: any }): (boolean, string)
 	return false, Report("POST", "/runs", Code, Data, Err)
 end
 
-function Link.Check(self : Link, Body : { [string]: any }, OnProgress : ((number, number) -> ())?): (boolean, any, number?)
+function Link.Check(self : Link, Body : { [string]: any }, OnProgress : ((number, number) -> boolean)?): (boolean, any, number?)
 	local Ids = Body.ids
 	local Items: { CheckItem } = {}
 	local QuotaLeft = nil
@@ -121,8 +121,8 @@ function Link.Check(self : Link, Body : { [string]: any }, OnProgress : ((number
 		end
 		QuotaLeft = Data.quotaLeft
 
-		if OnProgress then
-			OnProgress(#Items, #Ids)
+		if OnProgress and not OnProgress(#Items, #Ids) then
+			return false, "Cancelled.", nil
 		end
 	end
 
@@ -157,6 +157,10 @@ function Link.Targets(self : Link): (boolean, any)
 		table.insert(Targets, { Id = Group.id, Name = Group.name, IsGroup = true })
 	end
 	return true, Targets
+end
+
+function Link.Cancel(self : Link, RunId : string)
+	self:Request("POST", `/runs/{RunId}/cancel`)
 end
 
 function Link.Follow(self : Link, RunId : string, OnProgress : (Progress) -> ())

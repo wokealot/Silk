@@ -104,6 +104,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /status", s.status)
 	mux.HandleFunc("POST /runs", s.start)
 	mux.HandleFunc("GET /runs/{id}/results", s.results)
+	mux.HandleFunc("POST /runs/{id}/cancel", s.cancel)
 	mux.HandleFunc("POST /check", s.check)
 	mux.HandleFunc("GET /targets", s.targets)
 	mux.HandleFunc("POST /known", s.known)
@@ -325,6 +326,19 @@ func (s *Server) known(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"kinds": kinds})
+}
+
+func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	run := s.runs[r.PathValue("id")]
+	s.mu.Unlock()
+	if run == nil {
+		reason(w, http.StatusNotFound, "unknown run")
+		return
+	}
+
+	run.Cancel()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) results(w http.ResponseWriter, r *http.Request) {
