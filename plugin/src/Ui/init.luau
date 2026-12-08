@@ -199,7 +199,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 		local function Update()
 			Feel:Set(if Held then Press else Squish)
-			Size:Set(if Held then 0.97 elseif Hovered then 1.03 else 1)
+			Size:Set(if Held then 0.97 else 1)
 			Thickness:Set(if Hovered then 1.6 else 1)
 		end
 

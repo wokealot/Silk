@@ -2,6 +2,8 @@
 
 - The plugin shows its version next to the name, and warns when Silk is on a different version.
 - Clearer message when Silk and the plugin don't match.
+- Buttons and cards no longer turn blurry when you hover them, in the app and the plugin.
+- The audio quota bar in Settings no longer looks like a warning, and its numbers have commas.
 - New red icon.
 - Pick an accent color in Settings: red (default), mono, blue, purple or pink. The plugin follows it.
 

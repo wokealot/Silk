@@ -939,7 +939,7 @@ function renderSettings() {
   const q = a.quota;
   $("quota").hidden = !q;
   if (q) {
-    $("quota-text").textContent = `${q.used} of ${q.limit}`;
+    $("quota-text").textContent = `${q.used.toLocaleString()} of ${q.limit.toLocaleString()}`;
     const share = q.used / q.limit;
     $("quota-fill").style.width = `${Math.min(100, share * 100)}%`;
     $("quota-fill").style.background = share >= 0.95 ? "var(--bad)" : share >= 0.8 ? "var(--wait)" : "";
