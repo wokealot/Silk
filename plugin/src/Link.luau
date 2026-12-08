@@ -1,6 +1,6 @@
 local HttpService = game:GetService("HttpService")
 
-export type Status = { Connected: boolean, Ready: boolean, Reason: string?, Problem: string?, User: string?, Version: string? }
+export type Status = { Connected: boolean, Ready: boolean, Reason: string?, Problem: string?, User: string?, Version: string?, Accent: string? }
 export type Progress = { Pairs: { { OldId: number, NewId: number } }, Total: number, Handled: number, Failed: number, FailedIds: { number }, Reasons: { [string]: number }, State: string, Reason: string?, Done: boolean }
 export type CheckItem = { Id: number, Name: string, Status: string }
 export type Target = { Id: number, Name: string, IsGroup: boolean }
@@ -84,6 +84,7 @@ function Link.Watch(self : Link, OnStatus : (Status) -> ())
 					Reason = if Data.reason ~= "" then Data.reason else nil,
 					User = Data.user and Data.user.name,
 					Version = Data.version,
+					Accent = Data.accent,
 				})
 			else
 				OnStatus({ Connected = false, Ready = false, Problem = Explain(Code, Data, Err) })

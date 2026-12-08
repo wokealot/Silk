@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,6 +38,7 @@ type App struct {
 	checkedAt  time.Time
 	restart    atomic.Bool
 	updating   atomic.Bool
+	accent     atomic.Value
 	avatars    map[int64]string
 	openWindow func()
 }
@@ -60,6 +62,7 @@ type stateView struct {
 	User      roblox.User           `json:"user"`
 	CookieSet bool                  `json:"cookieSet"`
 	UserKey   string                `json:"userKey"`
+	Accent    string                `json:"accent"`
 	Accounts  []accountView         `json:"accounts"`
 	Port      int                   `json:"port"`
 	DataDir   string                `json:"dataDir"`
@@ -111,6 +114,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	api.HandleFunc("POST /api/account/switch", a.switchAccount)
 	api.HandleFunc("POST /api/account/remove", a.removeAccount)
 	api.HandleFunc("POST /api/port", a.setPort)
+	api.HandleFunc("POST /api/accent", a.setAccent)
 	api.HandleFunc("POST /api/plugin/install", func(w http.ResponseWriter, r *http.Request) {
 		if err := installPlugin(pluginsDir(), pluginFile); err != nil {
 			fail(w, http.StatusInternalServerError, "couldn't write the plugin: "+err.Error())
@@ -282,6 +286,7 @@ func (a *App) snapshot() stateView {
 		User:      a.client.User(),
 		CookieSet: set.Cookie != "",
 		UserKey:   mask(set.UserKey),
+		Accent:    set.Accent,
 		Port:      set.Port,
 		DataDir:   a.dir,
 		Items:     []pipeline.Item{},
@@ -560,6 +565,27 @@ func (a *App) resumeIfKeyPause() {
 	if run := a.srv.Current(); run != nil && run.Snapshot().State == pipeline.StatePaused {
 		run.Resume()
 	}
+}
+
+var accents = []string{"mono", "red", "blue", "purple", "pink"}
+
+func (a *App) setAccent(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Accent string `json:"accent"`
+	}
+	if err := readJSON(r, &b); err != nil || !slices.Contains(accents, b.Accent) {
+		fail(w, http.StatusBadRequest, "unknown accent")
+		return
+	}
+	set, _ := a.st.LoadSettings()
+	set.Accent = b.Accent
+	if err := a.st.SaveSettings(set); err != nil {
+		fail(w, http.StatusInternalServerError, "could not save: "+err.Error())
+		return
+	}
+	a.accent.Store(b.Accent)
+	w.WriteHeader(http.StatusNoContent)
+	go a.broadcastState()
 }
 
 func (a *App) setPort(w http.ResponseWriter, r *http.Request) {

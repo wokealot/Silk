@@ -882,9 +882,45 @@ function renderAccounts(accounts) {
   }));
 }
 
+const ACCENTS = [
+  ["red", "Red"],
+  ["mono", "Mono"],
+  ["blue", "Blue"],
+  ["purple", "Purple"],
+  ["pink", "Pink"],
+];
+
+function renderAccent(current) {
+  document.documentElement.dataset.accent = current;
+  const box = $("swatches");
+  if (box.childElementCount === 0) {
+    for (const [id, label] of ACCENTS) {
+      box.append(
+        el(
+          "button",
+          { class: "swatch", type: "button", role: "radio", "data-accent": id, onclick: () => pickAccent(id) },
+          el("span", { class: "dot" }),
+          label,
+        ),
+      );
+    }
+  }
+  for (const b of box.children) b.setAttribute("aria-checked", String(b.dataset.accent === current));
+}
+
+async function pickAccent(id) {
+  renderAccent(id);
+  try {
+    await post("/api/accent", { accent: id });
+  } catch {
+    refresh();
+  }
+}
+
 function renderSettings() {
   const a = state.app;
   if (!a) return;
+  renderAccent(a.accent || "red");
   $("fact-account").textContent = a.user && a.user.id ? `${a.user.displayName || a.user.name} (@${a.user.name})` : "Not connected";
   $("fact-key").textContent = a.userKey || "Not added";
   renderAccounts(a.accounts || []);

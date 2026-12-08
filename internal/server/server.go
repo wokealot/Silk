@@ -23,6 +23,7 @@ type Server struct {
 	Build  string
 	Quota  func() (int, bool)
 	Groups func(ctx context.Context, userID int64) ([]roblox.Group, error)
+	Accent func() string
 
 	st      *store.Store
 	api     pipeline.API
@@ -126,6 +127,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"reason":  why,
 		"user":    map[string]any{"id": u.ID, "name": u.Name},
 		"run":     nil,
+	}
+	if s.Accent != nil {
+		out["accent"] = s.Accent()
 	}
 	if cur := s.Current(); cur != nil {
 		snap := cur.Snapshot()

@@ -166,6 +166,8 @@ func main() {
 		token, open = h.Token, !h.Viewers
 	}
 	app := &App{st: st, client: client, srv: srv, hub: newHub(), token: token, dir: dir}
+	app.accent.Store(set.Accent)
+	srv.Accent = func() string { return app.accent.Load().(string) }
 	app.quit = func() { once.Do(func() { close(done) }) }
 	srv.OnRun = app.pump
 	srv.Build = build

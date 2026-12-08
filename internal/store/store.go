@@ -23,6 +23,7 @@ type Settings struct {
 	Port     int
 	Cookie   string
 	UserKey  string
+	Accent   string
 	Accounts []Account
 }
 
@@ -99,6 +100,7 @@ type settingsFile struct {
 	Port     int           `json:"port"`
 	Cookie   string        `json:"cookie,omitempty"`
 	UserKey  string        `json:"userKey,omitempty"`
+	Accent   string        `json:"accent,omitempty"`
 	Accounts []accountFile `json:"accounts,omitempty"`
 }
 
@@ -148,7 +150,7 @@ func open(s string) (string, error) {
 }
 
 func (s *Store) LoadSettings() (Settings, error) {
-	out := Settings{Port: 38073}
+	out := Settings{Port: 38073, Accent: "red"}
 	b, err := os.ReadFile(filepath.Join(s.Dir, "settings.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return out, nil
@@ -163,6 +165,9 @@ func (s *Store) LoadSettings() (Settings, error) {
 	}
 	if f.Port != 0 {
 		out.Port = f.Port
+	}
+	if f.Accent != "" {
+		out.Accent = f.Accent
 	}
 	if out.Cookie, err = open(f.Cookie); err != nil {
 		return out, err
@@ -184,7 +189,7 @@ func (s *Store) LoadSettings() (Settings, error) {
 }
 
 func (s *Store) SaveSettings(in Settings) error {
-	f := settingsFile{Port: in.Port}
+	f := settingsFile{Port: in.Port, Accent: in.Accent}
 	var err error
 	if f.Cookie, err = seal(in.Cookie); err != nil {
 		return err

@@ -52,12 +52,27 @@ local Light: Palette = {
 	SheenC = Color3.fromHex("ffffff"),
 }
 
-local function Current(): Palette
-	if settings().Studio.Theme.Name == "Light" then
-		return Light
+local Accents = {
+	red = { Dark = { "e5484d", "ffffff", "ffb07a" }, Light = { "c62f3f", "ffffff", "c2410c" } },
+	blue = { Dark = { "4c8dff", "ffffff" }, Light = { "2563eb", "ffffff" } },
+	purple = { Dark = { "9b7bff", "ffffff" }, Light = { "7c4dff", "ffffff" } },
+	pink = { Dark = { "f472b6", "0b0b0c" }, Light = { "db2777", "ffffff" } },
+}
+
+local function Current(Accent : string?): Palette
+	local IsLight = settings().Studio.Theme.Name == "Light"
+	local Base = if IsLight then Light else Dark
+	local Picked = Accents[Accent or "red"]
+	if not Picked then
+		return Base
 	end
 
-	return Dark
+	local Colors = if IsLight then Picked.Light else Picked.Dark
+	local Out = table.clone(Base)
+	Out.Accent = Color3.fromHex(Colors[1])
+	Out.AccentInk = Color3.fromHex(Colors[2])
+	Out.Bad = if Colors[3] then Color3.fromHex(Colors[3]) else Base.Bad
+	return Out
 end
 
 return table.freeze({

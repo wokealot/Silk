@@ -598,3 +598,24 @@ button:not(:disabled):active, .link:active { transform: scale(0.97); transition:
 .menu-item img.initial { object-fit: cover; }
 @keyframes menu-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .menu-item:not(:disabled):hover, .menu-item:not(:disabled):active, .who-row button.who:not(:disabled):hover, .who-row button.who:not(:disabled):active { transform: none; }
+
+html[data-accent="red"] { --accent: #e5484d; --accent-ink: #ffffff; --bad: #ffb07a; }
+html[data-accent="blue"] { --accent: #4c8dff; --accent-ink: #ffffff; }
+html[data-accent="purple"] { --accent: #9b7bff; --accent-ink: #ffffff; }
+html[data-accent="pink"] { --accent: #f472b6; --accent-ink: #0b0b0c; }
+@media (prefers-color-scheme: light) {
+  html[data-accent="red"] { --accent: #c62f3f; --bad: #c2410c; }
+  html[data-accent="blue"] { --accent: #2563eb; }
+  html[data-accent="purple"] { --accent: #7c4dff; }
+  html[data-accent="pink"] { --accent: #db2777; --accent-ink: #ffffff; }
+}
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.swatch { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px 7px 9px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text); font-weight: 500; }
+.swatch:hover { background: var(--raised); filter: none; }
+.swatch[aria-checked="true"] { border-color: var(--text); background: var(--raised); }
+.swatch .dot { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35); }
+.swatch[data-accent="red"] .dot { background: #e5484d; }
+.swatch[data-accent="mono"] .dot { background: var(--text); }
+.swatch[data-accent="blue"] .dot { background: #4c8dff; }
+.swatch[data-accent="purple"] .dot { background: #9b7bff; }
+.swatch[data-accent="pink"] .dot { background: #f472b6; }

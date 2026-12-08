@@ -139,7 +139,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local PreviewTemplate = Root.Templates.PreviewRow
 	Root.Templates.Parent = nil
 
-	local Palette = Thread:Value(Theme.Current())
+	local Accent = Setting(Plugin, "Accent", "red")
+	local Palette = Thread:Value(Theme.Current(Accent))
 	local AssetType = Thread:Value(Setting(Plugin, "AssetType", "Animation"))
 	local Sources = Thread:Value(Setting(Plugin, "Sources", DefaultSources))
 	local Places = Thread:Value(Setting(Plugin, "Places", {}))
@@ -1480,7 +1481,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	end)
 
 	Cleaner:Connect(settings().Studio.ThemeChanged, function()
-		Palette:Set(Theme.Current())
+		Palette:Set(Theme.Current(Accent))
 	end)
 
 	Cleaner:Connect(Widget:GetPropertyChangedSignal("Enabled"), function()
@@ -1492,6 +1493,11 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 	Connection:Watch(function(Current)
 		Status:Set(Current)
+		if Current.Accent and Current.Accent ~= Accent then
+			Accent = Current.Accent
+			Plugin:SetSetting("Accent", Accent)
+			Palette:Set(Theme.Current(Accent))
+		end
 	end)
 
 	for _, Item in Root:GetDescendants() do

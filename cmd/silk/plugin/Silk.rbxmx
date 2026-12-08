@@ -40,7 +40,7 @@ plugin.Unloading:Once(function()
 end)
 ]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX2"><Properties><string name="Name">Link</string><ProtectedString name="Source"><![CDATA[local HttpService = game:GetService("HttpService")
 
-export type Status = { Connected: boolean, Ready: boolean, Reason: string?, Problem: string?, User: string?, Version: string? }
+export type Status = { Connected: boolean, Ready: boolean, Reason: string?, Problem: string?, User: string?, Version: string?, Accent: string? }
 export type Progress = { Pairs: { { OldId: number, NewId: number } }, Total: number, Handled: number, Failed: number, FailedIds: { number }, Reasons: { [string]: number }, State: string, Reason: string?, Done: boolean }
 export type CheckItem = { Id: number, Name: string, Status: string }
 export type Target = { Id: number, Name: string, IsGroup: boolean }
@@ -124,6 +124,7 @@ function Link.Watch(self : Link, OnStatus : (Status) -> ())
 					Reason = if Data.reason ~= "" then Data.reason else nil,
 					User = Data.user and Data.user.name,
 					Version = Data.version,
+					Accent = Data.accent,
 				})
 			else
 				OnStatus({ Connected = false, Ready = false, Problem = Explain(Code, Data, Err) })
@@ -838,12 +839,27 @@ local Light: Palette = {
 	SheenC = Color3.fromHex("ffffff"),
 }
 
-local function Current(): Palette
-	if settings().Studio.Theme.Name == "Light" then
-		return Light
+local Accents = {
+	red = { Dark = { "e5484d", "ffffff", "ffb07a" }, Light = { "c62f3f", "ffffff", "c2410c" } },
+	blue = { Dark = { "4c8dff", "ffffff" }, Light = { "2563eb", "ffffff" } },
+	purple = { Dark = { "9b7bff", "ffffff" }, Light = { "7c4dff", "ffffff" } },
+	pink = { Dark = { "f472b6", "0b0b0c" }, Light = { "db2777", "ffffff" } },
+}
+
+local function Current(Accent : string?): Palette
+	local IsLight = settings().Studio.Theme.Name == "Light"
+	local Base = if IsLight then Light else Dark
+	local Picked = Accents[Accent or "red"]
+	if not Picked then
+		return Base
 	end
 
-	return Dark
+	local Colors = if IsLight then Picked.Light else Picked.Dark
+	local Out = table.clone(Base)
+	Out.Accent = Color3.fromHex(Colors[1])
+	Out.AccentInk = Color3.fromHex(Colors[2])
+	Out.Bad = if Colors[3] then Color3.fromHex(Colors[3]) else Base.Bad
+	return Out
 end
 
 return table.freeze({
@@ -992,7 +1008,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local PreviewTemplate = Root.Templates.PreviewRow
 	Root.Templates.Parent = nil
 
-	local Palette = Thread:Value(Theme.Current())
+	local Accent = Setting(Plugin, "Accent", "red")
+	local Palette = Thread:Value(Theme.Current(Accent))
 	local AssetType = Thread:Value(Setting(Plugin, "AssetType", "Animation"))
 	local Sources = Thread:Value(Setting(Plugin, "Sources", DefaultSources))
 	local Places = Thread:Value(Setting(Plugin, "Places", {}))
@@ -2333,7 +2350,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	end)
 
 	Cleaner:Connect(settings().Studio.ThemeChanged, function()
-		Palette:Set(Theme.Current())
+		Palette:Set(Theme.Current(Accent))
 	end)
 
 	Cleaner:Connect(Widget:GetPropertyChangedSignal("Enabled"), function()
@@ -2345,6 +2362,11 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 	Connection:Watch(function(Current)
 		Status:Set(Current)
+		if Current.Accent and Current.Accent ~= Accent then
+			Accent = Current.Accent
+			Plugin:SetSetting("Accent", Accent)
+			Palette:Set(Theme.Current(Accent))
+		end
 	end)
 
 	for _, Item in Root:GetDescendants() do

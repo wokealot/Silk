@@ -164,3 +164,20 @@ func TestAccountsRoundTrip(t *testing.T) {
 		t.Fatal("forgotten account still there")
 	}
 }
+
+func TestAccentDefaultsToRed(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.LoadSettings()
+	if got.Accent != "red" {
+		t.Fatalf("default accent %q", got.Accent)
+	}
+	got.Accent = "pink"
+	s.SaveSettings(got)
+	again, _ := s.LoadSettings()
+	if again.Accent != "pink" {
+		t.Fatalf("saved accent %q", again.Accent)
+	}
+}
