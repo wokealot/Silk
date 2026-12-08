@@ -1,3 +1,9 @@
+# 2.2.1
+
+- The plugin shows its version next to the name, and warns when Silk is on a different version.
+- Clearer message when Silk and the plugin don't match.
+- The account menu opens without bouncing and no longer looks blurry on hover.
+
 # 2.2.0
 
 - Silk can keep more than one Roblox account. Click your name in the bottom left to switch or add one.

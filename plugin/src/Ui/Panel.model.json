@@ -191,6 +191,61 @@
 							}
 						},
 						{
+							"name": "Version",
+							"className": "TextLabel",
+							"properties": {
+								"Text": {
+									"String": ""
+								},
+								"Size": {
+									"UDim2": [
+										[
+											0,
+											60
+										],
+										[
+											1,
+											0
+										]
+									]
+								},
+								"BackgroundTransparency": {
+									"Float32": 1
+								},
+								"BorderSizePixel": {
+									"Int32": 0
+								},
+								"FontFace": {
+									"Font": {
+										"family": "rbxasset://fonts/families/BuilderSans.json",
+										"weight": "Medium",
+										"style": "Normal"
+									}
+								},
+								"TextSize": {
+									"Float32": 12
+								},
+								"TextXAlignment": {
+									"Enum": 0
+								},
+								"TextYAlignment": {
+									"Enum": 1
+								},
+								"Position": {
+									"UDim2": [
+										[
+											0,
+											38
+										],
+										[
+											0,
+											1
+										]
+									]
+								}
+							}
+						},
+						{
 							"name": "Status",
 							"className": "Frame",
 							"properties": {

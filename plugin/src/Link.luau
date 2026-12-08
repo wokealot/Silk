@@ -17,7 +17,7 @@ export type Link = typeof(setmetatable({} :: {
 
 local Reasons = {
 	[401] = "Silk needs a cookie or API key, check its settings",
-	[404] = "Silk is older than the plugin, update Silk",
+	[404] = "Silk and the plugin are different versions. Update Silk, then restart Studio",
 	[409] = "Silk and the plugin are different versions, update the older one",
 	[503] = "Silk is already reuploading",
 }

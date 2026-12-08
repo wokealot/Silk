@@ -397,12 +397,22 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 	local Header = Body.Header
 	Thread:Configure(Header.Title) { TextColor3 = Color("Text") }
+	Thread:Configure(Header.Version) {
+		Text = `v{Version}`,
+		TextColor3 = Color("Faint"),
+	}
+	Cleaner:Connect(Header.Title:GetPropertyChangedSignal("TextBounds"), function()
+		Header.Version.Position = UDim2.new(0, Header.Title.TextBounds.X + 6, 0, 1)
+	end)
 	Thread:Configure(Header.Status.Label) {
 		TextColor3 = Color("Muted"),
 		Text = Thread:Do(function(Grab)
 			local Current = Grab(Status)
 			if not Current.Connected then
 				return if Current.Problem and string.find(Current.Problem, "HTTP", 1, true) then "Turn on HTTP requests" else "Silk isn't running"
+			end
+			if Current.Version and Current.Version ~= Version then
+				return `Silk is v{Current.Version}, update to match`
 			end
 			if not Current.Ready then
 				return "Silk needs setup"
@@ -413,7 +423,8 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	Thread:Configure(Header.Status.Dot) {
 		BackgroundColor3 = Thread:Do(function(Grab)
 			local Current, Colors = Grab(Status), Grab(Palette)
-			return if not Current.Connected then Colors.Bad elseif not Current.Ready then Colors.Wait else Colors.Ok
+			local Mismatch = Current.Version and Current.Version ~= Version
+			return if not Current.Connected then Colors.Bad elseif Mismatch or not Current.Ready then Colors.Wait else Colors.Ok
 		end),
 	}
 
