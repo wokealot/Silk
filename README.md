@@ -17,6 +17,7 @@
 ## How to use
 
 1. Open **Silk.exe** and follow the Setup page. It takes about two minutes.
+   Windows may say it protected your PC because Silk isn't signed. Click **More info**, then **Run anyway**.
 2. In Studio, open **Silk** from the Plugins tab.
 3. Pick a type and click **Reupload all**, or click **Reupload everything** to do every type at once.
 
@@ -31,7 +32,8 @@ That's it. Silk uploads everything and swaps the new ids into your place as they
 - Keep several Roblox accounts saved and switch between them
 - Dashboard with your uploads, your monthly sound quota and recent runs
 - Warns you before a run goes over your sound quota, and keeps the rest for after it resets
-- Resume runs that got cut off, cancel from the plugin, or undo a whole run
+- Cancel from the plugin, resume runs that got cut off, and undo any earlier run, even after closing Studio
+- Keeps your textures safe: if a mesh swap ever changes a part, the run stops and shows you which one
 - Time left and taskbar progress, plus a Windows notification when a run finishes
 - History with search, the old and new ids of every run, and export
 - Updates itself in one click

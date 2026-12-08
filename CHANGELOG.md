@@ -2,6 +2,7 @@
 
 - The plugin shows its version next to the name, and warns when Silk is on a different version.
 - Clearer message when Silk and the plugin don't match.
+- New red icon.
 
 # 2.2.0
 
