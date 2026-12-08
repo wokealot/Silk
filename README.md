@@ -29,16 +29,24 @@ That's it. Silk uploads everything and swaps the new ids into your place as they
 - Choose which image kinds to grab (decals, UI, particles, mesh textures, skies)
 - Skips assets you already own, and never uploads the same asset twice
 - Upload to you, the place owner, or one of your groups
-- Keep several Roblox accounts saved and switch between them
+- Keep several Roblox accounts saved and switch between them from your name in the sidebar
 - Dashboard with your uploads, your monthly sound quota and recent runs
 - Warns you before a run goes over your sound quota, and keeps the rest for after it resets
 - Cancel from the plugin, resume runs that got cut off, and undo any earlier run, even after closing Studio
 - Keeps your textures safe: if a mesh swap ever changes a part, the run stops and shows you which one
 - Time left and taskbar progress, plus a Windows notification when a run finishes
 - History with search, the old and new ids of every run, and export
-- Updates itself in one click
+- Pick an accent color, shared by the app and the plugin
+- Updates itself and the plugin in one click
 
 Only reupload assets you have the rights to.
+
+## Good to know
+
+- **Which account to use:** new uploads only work in a place when the place's owner owns them. For a place owned by you, Silk has to be on that account. For a group place, any account that can create items in the group works.
+- **"Silk and the plugin are different versions":** update Silk, then restart Studio. Studio only loads plugin updates when it starts.
+- **"Turn on HTTP requests":** in Studio, open Game Settings, then Security, and turn on Allow HTTP Requests.
+- **Sounds:** Roblox limits how many sounds you can upload each month. Silk shows how many you have left and saves the rest for after the reset.
 
 ## Building
 
