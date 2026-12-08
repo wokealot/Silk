@@ -3,6 +3,7 @@ local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local ScriptEditorService = game:GetService("ScriptEditorService")
 
 local Properties = require(script.Parent.Properties)
+local Scanner = require(script.Parent.Scanner)
 
 export type Pair = { OldId: number, NewId: number }
 
@@ -101,10 +102,16 @@ end
 
 local function SwapScript(Item : LuaSourceContainer, Pairs : { Pair })
 	ScriptEditorService:UpdateSourceAsync(Item, function(Source : string)
-		for _, Pair in Pairs do
-			Source = ReplaceToken(Source, Pair.OldId, Pair.NewId)
-		end
-		return Source
+		return (string.gsub(Source, "[^\n]+", function(Line : string)
+			if Scanner.Skips(Line) then
+				return Line
+			end
+
+			for _, Pair in Pairs do
+				Line = ReplaceToken(Line, Pair.OldId, Pair.NewId)
+			end
+			return Line
+		end))
 	end)
 end
 

@@ -1,7 +1,11 @@
-# 2.1.1
+# 2.2.0
 
-- Fixed MeshParts losing their texture when their mesh was reuploaded.
+- Fixed MeshParts losing their texture when their mesh was reuploaded. Size and double-sided are kept too.
 - Images now also cover SurfaceAppearance, MaterialVariant, ScrollingFrame, clothing templates and tool icons.
+- Numbers in scripts on lines about user, place, group, badge, gamepass or product ids are left alone.
+- If an asset Silk uploaded before was deleted, it is uploaded again instead of reusing the dead id.
+- The plugin says how many instances it couldn't change, and warns when the upload target doesn't own the place.
+- Image uploads waiting on Roblox no longer hold up the rest of the queue.
 
 # 2.1.0
 

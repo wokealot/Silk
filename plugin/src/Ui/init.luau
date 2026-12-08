@@ -676,6 +676,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		local Record: Entry = { Found = Found, Kind = Kind, Pairs = {} }
 		table.insert(History, Record)
 		local Swaps = 0
+		local Missed = 0
 		local Samples = {}
 		Connection:Follow(RunIdOrReason, function(Update)
 			if #Update.Pairs > 0 then
@@ -684,6 +685,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 				local Changed, Problems = Swapper.Swap(Found, Kind, Update.Pairs)
 				Swaps += Changed
+				Missed += #Problems
 				for _, Problem in Problems do
 					warn(`Silk couldn't swap {Problem}`)
 				end
@@ -714,10 +716,11 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			end
 
 			ProgressLabel:Set(if Update.State == "Cancelled" then "Cancelled" else "Done")
+			local Unchanged = if Missed > 0 then ` {Missed} couldn't be changed, see the Output window.` else ""
 			if Update.Failed > 0 then
-				Say(`Updated {Swaps} instances. {Update.Failed} failed: {Why(Update.Reasons)}. Reupload again to retry them.{Waiting}`, true)
+				Say(`Updated {Swaps} instances.{Unchanged} {Update.Failed} failed: {Why(Update.Reasons)}. Reupload again to retry them.{Waiting}`, true)
 			else
-				Say(`Updated {Swaps} instances.{Waiting}`)
+				Say(`Updated {Swaps} instances.{Unchanged}{Waiting}`, Missed > 0)
 			end
 
 			if Update.State == "Cancelled" then
@@ -948,7 +951,18 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Target:Set(Saved)
 		Plugin:SetSetting(TargetKey, Saved)
 		Overlay:Set(nil)
-		Say(if Saved then `New uploads go to {Saved.Name}.` else "New uploads go to whoever owns this place.")
+		if not Saved then
+			Say("New uploads go to whoever owns this place.")
+			return
+		end
+
+		local OwnerId, OwnerIsGroup = Owner()
+		if OwnerId ~= 0 and (OwnerId ~= Saved.Id or OwnerIsGroup ~= Saved.IsGroup) then
+			Say(`New uploads go to {Saved.Name}. They don't own this place, so sounds and animations uploaded there won't play in it.`, true)
+			return
+		end
+
+		Say(`New uploads go to {Saved.Name}.`)
 	end
 
 	local function OpenTargets()

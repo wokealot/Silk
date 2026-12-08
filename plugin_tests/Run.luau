@@ -88,6 +88,35 @@ local function AllIds(Text : string): { number }
 	return Ids
 end
 
+local NotAssets = { "userid", "placeid", "gameid", "universeid", "groupid", "creatorid", "ownerid", "badge", "gamepass", "product" }
+
+local function Skips(Line : string): boolean
+	local Lowered = string.lower(Line)
+	if string.find(Lowered, "rbxasset", 1, true) or string.find(Lowered, "asset/?id", 1, true) then
+		return false
+	end
+
+	for _, Word in NotAssets do
+		if string.find(Lowered, Word, 1, true) then
+			return true
+		end
+	end
+
+	return false
+end
+
+local function ScriptIds(Source : string): { number }
+	local Kept = {}
+
+	for Line in string.gmatch(Source, "[^\n]+") do
+		if not Skips(Line) then
+			table.insert(Kept, Line)
+		end
+	end
+
+	return AllIds(table.concat(Kept, "\n"))
+end
+
 local function NumberId(Value : number): number?
 	if Value % 1 ~= 0 or Value <= 0 or not IsAssetId(string.format("%d", Value)) then
 		return nil
@@ -127,7 +156,7 @@ local function IdsOf(Item : Instance, Wanted : { [string]: { string } }, Sources
 		local Ok, Source = pcall(function()
 			return (Item :: Script).Source
 		end)
-		return if Ok then AllIds(Source) else {}, true
+		return if Ok then ScriptIds(Source) else {}, true
 	end
 
 	if Sources.Strings and Item:IsA("StringValue") then
@@ -286,6 +315,7 @@ return table.freeze({
 	Count = Count,
 	BestId = BestId,
 	AllIds = AllIds,
+	Skips = Skips,
 })
 ]==])
 local SwapperModule = Mod("Swapper", [==[local AssetService = game:GetService("AssetService")
@@ -293,6 +323,7 @@ local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local ScriptEditorService = game:GetService("ScriptEditorService")
 
 local Properties = require(script.Parent.Properties)
+local Scanner = require(script.Parent.Scanner)
 
 export type Pair = { OldId: number, NewId: number }
 
@@ -391,10 +422,16 @@ end
 
 local function SwapScript(Item : LuaSourceContainer, Pairs : { Pair })
 	ScriptEditorService:UpdateSourceAsync(Item, function(Source : string)
-		for _, Pair in Pairs do
-			Source = ReplaceToken(Source, Pair.OldId, Pair.NewId)
-		end
-		return Source
+		return (string.gsub(Source, "[^\n]+", function(Line : string)
+			if Scanner.Skips(Line) then
+				return Line
+			end
+
+			for _, Pair in Pairs do
+				Line = ReplaceToken(Line, Pair.OldId, Pair.NewId)
+			end
+			return Line
+		end))
 	end)
 end
 

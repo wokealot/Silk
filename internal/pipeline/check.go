@@ -156,5 +156,34 @@ func Check(ctx context.Context, api API, st *store.Store, cfg Config) ([]CheckIt
 		}
 	}
 	st.SaveNotes(learned)
+	forgetDead(ctx, api, st, target, out)
 	return out, nil
+}
+
+func forgetDead(ctx context.Context, api API, st *store.Store, target string, items []CheckItem) {
+	olds := map[int64]int{}
+	var news []int64
+	for i, c := range items {
+		if c.Status != "reuploaded" {
+			continue
+		}
+		if id, ok := st.MapGet(c.ID, target); ok {
+			olds[id] = i
+			news = append(news, id)
+		}
+	}
+
+	for start := 0; start < len(news); start += 50 {
+		chunk := news[start:min(start+50, len(news))]
+		alive := map[int64]bool{}
+		for _, id := range existing(ctx, api, chunk) {
+			alive[id] = true
+		}
+		for _, id := range chunk {
+			if !alive[id] {
+				st.MapDelete(items[olds[id]].ID, target)
+				items[olds[id]].Status = "upload"
+			}
+		}
+	}
 }

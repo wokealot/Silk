@@ -161,6 +161,17 @@ func (s *Store) MapPut(oldID int64, target string, newID int64) error {
 	return writeFile(filepath.Join(s.Dir, "map.json"), b)
 }
 
+func (s *Store) MapDelete(oldID int64, target string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.ids[target], oldID)
+	b, err := json.Marshal(s.ids)
+	if err != nil {
+		return err
+	}
+	return writeFile(filepath.Join(s.Dir, "map.json"), b)
+}
+
 func (s *Store) SaveRun(r RunRecord) error {
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {

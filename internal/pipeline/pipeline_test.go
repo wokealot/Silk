@@ -784,3 +784,33 @@ func TestCheckDropsMissingIDsBeforeLookup(t *testing.T) {
 		t.Fatalf("missing %d, want 25", missing)
 	}
 }
+
+func TestCheckForgetsDeadReuploads(t *testing.T) {
+	f := newFake()
+	f.anim(110000000000201)
+	f.anim(110000000000202)
+	f.locate = func(ids []int64, place int64) ([]roblox.Location, error) {
+		out := make([]roblox.Location, len(ids))
+		for i, id := range ids {
+			out[i] = roblox.Location{AssetID: id, URL: "u"}
+			if id == 777 {
+				out[i] = roblox.Location{AssetID: id, Code: 404, Error: "Request asset was not found"}
+			}
+		}
+		return out, nil
+	}
+	st := openStore(t)
+	st.MapPut(110000000000201, "Group:9", 777)
+	st.MapPut(110000000000202, "Group:9", 778)
+
+	items, err := Check(context.Background(), f, st, cfg(110000000000201, 110000000000202))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items[0].Status != "upload" || items[1].Status != "reuploaded" {
+		t.Fatalf("statuses %s %s", items[0].Status, items[1].Status)
+	}
+	if _, ok := st.MapGet(110000000000201, "Group:9"); ok {
+		t.Fatal("dead mapping kept")
+	}
+}
