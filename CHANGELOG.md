@@ -1,6 +1,7 @@
 # 2.2.2
 
-- Fixed the Silk window still showing the old black icon in the taskbar.
+- Fixed the Silk window and Silk.exe still showing the old black icon after updating.
+- The window icon is sharp in the taskbar instead of blurry.
 
 # 2.2.1
 
