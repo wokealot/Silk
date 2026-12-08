@@ -28,9 +28,10 @@ That's it. Silk uploads everything and swaps the new ids into your place as they
 - Choose which image kinds to grab (decals, UI, particles, mesh textures, skies)
 - Skips assets you already own, and never uploads the same asset twice
 - Upload to you, the place owner, or one of your groups
+- Keep several Roblox accounts saved and switch between them
 - Dashboard with your uploads, your monthly sound quota and recent runs
 - Warns you before a run goes over your sound quota, and keeps the rest for after it resets
-- Resume runs that got cut off, retry failed uploads, or undo a whole run
+- Resume runs that got cut off, cancel from the plugin, or undo a whole run
 - Time left and taskbar progress, plus a Windows notification when a run finishes
 - History with search, the old and new ids of every run, and export
 - Updates itself in one click

@@ -574,3 +574,8 @@ button:not(:disabled):active, .link:active { transform: scale(0.97); transition:
   button, .update-pill, .link, .gear, .tile { transition: background-color 0.2s, border-color 0.2s, color 0.2s, filter 0.2s; }
   button:not(:disabled):hover, button:not(:disabled):active, .link:hover, .link:active, .gear:active, .toast-close:hover, .toast-close:active { transform: none; }
 }
+
+.accounts { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; }
+.accounts li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.accounts .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.accounts .muted { color: var(--muted); font-size: 12px; }

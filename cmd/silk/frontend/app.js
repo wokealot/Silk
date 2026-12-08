@@ -783,7 +783,7 @@ function renderSetup() {
   $("step-key").classList.toggle("done", s.key);
   $("step-plugin").classList.toggle("done", !!a.pluginSeen);
   $("state-cookie").textContent = s.cookie
-    ? `Connected as ${a.user.displayName || a.user.name} (@${a.user.name}). Click to switch accounts.`
+    ? `Connected as ${a.user.displayName || a.user.name} (@${a.user.name}). Click to add or change accounts.`
     : "Silk downloads assets with your login cookie.";
   $("state-key").textContent = s.key ? `Key saved (${a.userKey}). Click to replace it.` : "Uploads go through Roblox Open Cloud, which needs a key.";
   $("state-plugin").textContent = a.pluginSeen
@@ -797,11 +797,41 @@ function renderSetup() {
   $("setup-badge").hidden = ready();
 }
 
+async function accountAction(path, id, button) {
+  const msg = $("msg-accounts");
+  button.disabled = true;
+  msg.className = "msg";
+  msg.textContent = "";
+  try {
+    await post(path, { id });
+    refresh();
+  } catch (err) {
+    msg.textContent = err.message;
+    msg.classList.add("bad");
+    button.disabled = false;
+  }
+}
+
+function renderAccounts(accounts) {
+  const list = $("accounts");
+  list.hidden = accounts.length < 2;
+  list.replaceChildren(...accounts.map((acc) => {
+    const side = acc.active
+      ? [el("span", { class: "muted" }, "In use")]
+      : [
+          el("button", { class: "small", onclick: (e) => accountAction("/api/account/switch", acc.id, e.currentTarget) }, "Switch"),
+          el("button", { class: "small ghost", onclick: (e) => accountAction("/api/account/remove", acc.id, e.currentTarget) }, "Remove"),
+        ];
+    return el("li", {}, el("span", { class: "who" }, `@${acc.name}`, acc.keySet ? "" : " (no API key yet)"), ...side);
+  }));
+}
+
 function renderSettings() {
   const a = state.app;
   if (!a) return;
   $("fact-account").textContent = a.user && a.user.id ? `${a.user.displayName || a.user.name} (@${a.user.name})` : "Not connected";
   $("fact-key").textContent = a.userKey || "Not added";
+  renderAccounts(a.accounts || []);
   if (document.activeElement !== $("port")) $("port").value = a.port;
   $("data-dir").textContent = `Settings and history live in ${a.dataDir}. Your cookie and keys are encrypted there.`;
 

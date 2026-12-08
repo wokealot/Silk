@@ -6,15 +6,56 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
 )
 
-type Settings struct {
-	Port    int
+type Account struct {
+	ID      int64
+	Name    string
 	Cookie  string
 	UserKey string
+}
+
+type Settings struct {
+	Port     int
+	Cookie   string
+	UserKey  string
+	Accounts []Account
+}
+
+func (s *Settings) Remember(id int64, name string) {
+	acc := Account{ID: id, Name: name, Cookie: s.Cookie, UserKey: s.UserKey}
+	for i := range s.Accounts {
+		if s.Accounts[i].ID == id {
+			s.Accounts[i] = acc
+			return
+		}
+	}
+	s.Accounts = append(s.Accounts, acc)
+}
+
+func (s *Settings) Account(id int64) (Account, bool) {
+	for _, acc := range s.Accounts {
+		if acc.ID == id {
+			return acc, true
+		}
+	}
+	return Account{}, false
+}
+
+func (s *Settings) Use(id int64) bool {
+	acc, ok := s.Account(id)
+	if ok {
+		s.Cookie, s.UserKey = acc.Cookie, acc.UserKey
+	}
+	return ok
+}
+
+func (s *Settings) Forget(id int64) {
+	s.Accounts = slices.DeleteFunc(s.Accounts, func(acc Account) bool { return acc.ID == id })
 }
 
 type Pair struct {
@@ -47,10 +88,18 @@ type Store struct {
 	notes map[int64]AssetNote
 }
 
-type settingsFile struct {
-	Port    int    `json:"port"`
+type accountFile struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
 	Cookie  string `json:"cookie,omitempty"`
 	UserKey string `json:"userKey,omitempty"`
+}
+
+type settingsFile struct {
+	Port     int           `json:"port"`
+	Cookie   string        `json:"cookie,omitempty"`
+	UserKey  string        `json:"userKey,omitempty"`
+	Accounts []accountFile `json:"accounts,omitempty"`
 }
 
 func Open(dir string) (*Store, error) {
@@ -121,6 +170,16 @@ func (s *Store) LoadSettings() (Settings, error) {
 	if out.UserKey, err = open(f.UserKey); err != nil {
 		return out, err
 	}
+	for _, a := range f.Accounts {
+		acc := Account{ID: a.ID, Name: a.Name}
+		if acc.Cookie, err = open(a.Cookie); err != nil {
+			continue
+		}
+		if acc.UserKey, err = open(a.UserKey); err != nil {
+			continue
+		}
+		out.Accounts = append(out.Accounts, acc)
+	}
 	return out, nil
 }
 
@@ -132,6 +191,16 @@ func (s *Store) SaveSettings(in Settings) error {
 	}
 	if f.UserKey, err = seal(in.UserKey); err != nil {
 		return err
+	}
+	for _, acc := range in.Accounts {
+		a := accountFile{ID: acc.ID, Name: acc.Name}
+		if a.Cookie, err = seal(acc.Cookie); err != nil {
+			return err
+		}
+		if a.UserKey, err = seal(acc.UserKey); err != nil {
+			return err
+		}
+		f.Accounts = append(f.Accounts, a)
 	}
 	b, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {

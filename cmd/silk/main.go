@@ -145,8 +145,12 @@ func main() {
 	client := roblox.New(roblox.DefaultHosts())
 	if set.Cookie != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		if _, err := client.SetCookie(ctx, set.Cookie); err != nil {
+		u, err := client.SetCookie(ctx, set.Cookie)
+		if err != nil {
 			log.Println("saved cookie:", err)
+		} else if _, saved := set.Account(u.ID); !saved {
+			set.Remember(u.ID, u.Name)
+			st.SaveSettings(set)
 		}
 		cancel()
 	}

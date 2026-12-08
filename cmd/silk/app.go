@@ -48,11 +48,19 @@ type quotaView struct {
 	ResetAt time.Time `json:"resetAt"`
 }
 
+type accountView struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	KeySet bool   `json:"keySet"`
+	Active bool   `json:"active"`
+}
+
 type stateView struct {
 	Version   string                `json:"version"`
 	User      roblox.User           `json:"user"`
 	CookieSet bool                  `json:"cookieSet"`
 	UserKey   string                `json:"userKey"`
+	Accounts  []accountView         `json:"accounts"`
 	Port      int                   `json:"port"`
 	DataDir   string                `json:"dataDir"`
 	Run       *pipeline.RunSnapshot `json:"run"`
@@ -100,6 +108,8 @@ func (a *App) routes(mux *http.ServeMux) {
 	api.HandleFunc("GET /api/events", a.events)
 	api.HandleFunc("POST /api/cookie", a.saveCookie)
 	api.HandleFunc("POST /api/key", a.saveUserKey)
+	api.HandleFunc("POST /api/account/switch", a.switchAccount)
+	api.HandleFunc("POST /api/account/remove", a.removeAccount)
 	api.HandleFunc("POST /api/port", a.setPort)
 	api.HandleFunc("POST /api/plugin/install", func(w http.ResponseWriter, r *http.Request) {
 		if err := installPlugin(pluginsDir(), pluginFile); err != nil {
@@ -276,6 +286,10 @@ func (a *App) snapshot() stateView {
 		DataDir:   a.dir,
 		Items:     []pipeline.Item{},
 	}
+	v.Accounts = []accountView{}
+	for _, acc := range set.Accounts {
+		v.Accounts = append(v.Accounts, accountView{ID: acc.ID, Name: acc.Name, KeySet: acc.UserKey != "", Active: acc.ID == v.User.ID})
+	}
 	if run := a.srv.Current(); run != nil {
 		snap := run.Snapshot()
 		v.Run, v.Items = &snap, run.Items()
@@ -407,6 +421,14 @@ func (a *App) saveCookie(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	before := a.client.User().ID
+	if a.running() {
+		who, err := a.client.Authenticated(ctx, strings.TrimSpace(b.Cookie))
+		if err == nil && who.ID != before {
+			fail(w, http.StatusConflict, "wait for the current run to finish before changing accounts")
+			return
+		}
+	}
 	u, err := a.client.SetCookie(ctx, b.Cookie)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
@@ -414,13 +436,21 @@ func (a *App) saveCookie(w http.ResponseWriter, r *http.Request) {
 	}
 
 	set, _ := a.st.LoadSettings()
+	if u.ID != before && before != 0 {
+		saved, _ := set.Account(u.ID)
+		set.UserKey = saved.UserKey
+	}
 	set.Cookie = a.client.Cookie()
+	set.Remember(u.ID, u.Name)
 	if err := a.st.SaveSettings(set); err != nil {
 		fail(w, http.StatusInternalServerError, "could not save: "+err.Error())
 		return
 	}
 	if run := a.srv.Current(); run != nil && run.Snapshot().Reason == "cookie expired" {
 		run.Resume()
+	}
+	if u.ID != before {
+		a.forgetQuota()
 	}
 	a.currentQuota(true)
 	writeJSON(w, http.StatusOK, u)
@@ -449,12 +479,79 @@ func (a *App) saveUserKey(w http.ResponseWriter, r *http.Request) {
 
 	set, _ := a.st.LoadSettings()
 	set.UserKey = b.Key
+	set.Remember(u.ID, u.Name)
 	if err := a.st.SaveSettings(set); err != nil {
 		fail(w, http.StatusInternalServerError, "could not save: "+err.Error())
 		return
 	}
 	a.resumeIfKeyPause()
 	a.currentQuota(true)
+	w.WriteHeader(http.StatusNoContent)
+	go a.broadcastState()
+}
+
+func (a *App) switchAccount(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID int64 `json:"id"`
+	}
+	if err := readJSON(r, &b); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if a.running() {
+		fail(w, http.StatusConflict, "wait for the current run to finish before changing accounts")
+		return
+	}
+
+	set, _ := a.st.LoadSettings()
+	if !set.Use(b.ID) {
+		fail(w, http.StatusNotFound, "that account isn't saved")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	u, err := a.client.SetCookie(ctx, set.Cookie)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "that login no longer works, add its cookie again in Setup: "+err.Error())
+		return
+	}
+
+	set.Remember(u.ID, u.Name)
+	if err := a.st.SaveSettings(set); err != nil {
+		fail(w, http.StatusInternalServerError, "could not save: "+err.Error())
+		return
+	}
+	a.forgetQuota()
+	a.currentQuota(true)
+	writeJSON(w, http.StatusOK, u)
+	go a.broadcastState()
+}
+
+func (a *App) forgetQuota() {
+	a.mu.Lock()
+	a.quota, a.quotaAt = nil, time.Time{}
+	a.mu.Unlock()
+}
+
+func (a *App) removeAccount(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		ID int64 `json:"id"`
+	}
+	if err := readJSON(r, &b); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if b.ID == a.client.User().ID {
+		fail(w, http.StatusConflict, "switch to another account first")
+		return
+	}
+
+	set, _ := a.st.LoadSettings()
+	set.Forget(b.ID)
+	if err := a.st.SaveSettings(set); err != nil {
+		fail(w, http.StatusInternalServerError, "could not save: "+err.Error())
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 	go a.broadcastState()
 }

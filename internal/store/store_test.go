@@ -126,3 +126,41 @@ func TestExportImportIDs(t *testing.T) {
 		t.Fatalf("re-import counted %d as new", n)
 	}
 }
+
+func TestAccountsRoundTrip(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := Settings{Port: 38073, Cookie: "c1", UserKey: "k1"}
+	set.Remember(1, "one")
+	set.Cookie, set.UserKey = "c2", "k2"
+	set.Remember(2, "two")
+	set.Cookie = "c2b"
+	set.Remember(2, "two")
+	if err := s.SaveSettings(set); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, _ := os.ReadFile(filepath.Join(s.Dir, "settings.json"))
+	for _, secret := range []string{`"c1"`, `"k1"`, `"c2b"`, `"k2"`} {
+		if strings.Contains(string(raw), secret) {
+			t.Fatalf("%s saved in the clear", secret)
+		}
+	}
+
+	got, err := s.LoadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Accounts) != 2 || got.Accounts[1].Cookie != "c2b" {
+		t.Fatalf("accounts %+v", got.Accounts)
+	}
+	if !got.Use(1) || got.Cookie != "c1" || got.UserKey != "k1" {
+		t.Fatalf("after switching: %+v", got)
+	}
+	got.Forget(2)
+	if got.Use(2) || len(got.Accounts) != 1 {
+		t.Fatal("forgotten account still there")
+	}
+}
