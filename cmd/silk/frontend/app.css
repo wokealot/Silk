@@ -595,3 +595,4 @@ button:not(:disabled):active, .link:active { transform: scale(0.97); transition:
 .menu-item.add:hover { color: var(--text); }
 .menu-msg { margin: 4px 8px 6px; color: var(--bad); font-size: 12px; line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) { .who-menu { animation: none; } }
+.menu-item img.initial { object-fit: cover; }

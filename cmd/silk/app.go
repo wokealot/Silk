@@ -33,12 +33,11 @@ type App struct {
 	viewers    int
 	lastSeen   time.Time
 	everSeen   bool
-	avatarFor  int64
 	latest     release
 	checkedAt  time.Time
 	restart    atomic.Bool
 	updating   atomic.Bool
-	avatarURL  string
+	avatars    map[int64]string
 	openWindow func()
 }
 
@@ -52,6 +51,7 @@ type accountView struct {
 	ID     int64  `json:"id"`
 	Name   string `json:"name"`
 	KeySet bool   `json:"keySet"`
+	Avatar string `json:"avatar"`
 	Active bool   `json:"active"`
 }
 
@@ -288,7 +288,7 @@ func (a *App) snapshot() stateView {
 	}
 	v.Accounts = []accountView{}
 	for _, acc := range set.Accounts {
-		v.Accounts = append(v.Accounts, accountView{ID: acc.ID, Name: acc.Name, KeySet: acc.UserKey != "", Active: acc.ID == v.User.ID})
+		v.Accounts = append(v.Accounts, accountView{ID: acc.ID, Name: acc.Name, KeySet: acc.UserKey != "", Avatar: a.avatar(acc.ID), Active: acc.ID == v.User.ID})
 	}
 	if run := a.srv.Current(); run != nil {
 		snap := run.Snapshot()
@@ -677,10 +677,13 @@ func (a *App) avatar(userID int64) string {
 	if userID == 0 {
 		return ""
 	}
-	if a.avatarFor == userID {
-		return a.avatarURL
+	if url, asked := a.avatars[userID]; asked {
+		return url
 	}
-	a.avatarFor, a.avatarURL = userID, ""
+	if a.avatars == nil {
+		a.avatars = map[int64]string{}
+	}
+	a.avatars[userID] = ""
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -689,9 +692,7 @@ func (a *App) avatar(userID int64) string {
 			return
 		}
 		a.mu.Lock()
-		if a.avatarFor == userID {
-			a.avatarURL = url
-		}
+		a.avatars[userID] = url
 		a.mu.Unlock()
 		a.broadcastState()
 	}()

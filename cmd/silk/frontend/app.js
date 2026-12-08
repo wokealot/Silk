@@ -475,7 +475,7 @@ function renderWhoMenu() {
     el(
       "button",
       { class: "menu-item", type: "button", role: "menuitem", ...(acc.active ? { "aria-current": "true" } : {}), onclick: (e) => (acc.active ? closeWhoMenu() : switchAccount(acc.id, e.currentTarget)) },
-      el("span", { class: "initial" }, acc.name.slice(0, 1).toUpperCase()),
+      acc.avatar ? el("img", { class: "initial", src: acc.avatar, alt: "" }) : el("span", { class: "initial" }, acc.name.slice(0, 1).toUpperCase()),
       el("span", { class: "name" }, `@${acc.name}`),
       el("span", { class: "menu-side" }, acc.active ? "In use" : acc.keySet ? "" : "No key"),
     ),
