@@ -164,6 +164,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local TargetKey = `Target{game.PlaceId}`
 	local Target = Thread:Value(Setting(Plugin, TargetKey, nil))
 	local Undoable = Thread:Value(0)
+	local Flagged = Thread:Value(nil)
 	local Phase = Thread:Value({ Step = "", From = "" })
 
 	local function Creator(): (number, boolean)
@@ -244,7 +245,6 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	end
 
 	local function Toggle(Track : GuiButton, IsOn : (any) -> boolean, Flip : () -> ())
-		local Hovered = Thread:Value(false)
 		local Held = Thread:Value(false)
 
 		Thread:Configure(Track) {
@@ -253,11 +253,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return if IsOn(Grab) then Colors.Accent else Colors.Line
 			end), Tint),
 			Activated = Flip,
-			MouseEnter = function()
-				Hovered:Set(true)
-			end,
 			MouseLeave = function()
-				Hovered:Set(false)
 				Held:Set(false)
 			end,
 			MouseButton1Down = function()
@@ -278,7 +274,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		}
 		Thread:Configure(Track.Knob.Scale) {
 			Scale = Thread:Animation(Derived(function(Grab)
-				return if Grab(Held) then 0.8 elseif Grab(Hovered) then 1.2 else 1
+				return if Grab(Held) then 0.8 else 1
 			end), Derived(function(Grab)
 				return if Grab(Held) then Press else Squish
 			end)),
@@ -622,6 +618,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	local History: { Entry } = {}
 
 	local function Fresh()
+		Flagged:Set(nil)
 		table.clear(History)
 		Undoable:Set(0)
 	end
@@ -699,6 +696,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				if Unsafe and not Halted then
 					Halted = true
 					Selection:Set({ Unsafe })
+					Flagged:Set(Unsafe)
 					Connection:Cancel(RunIdOrReason)
 				end
 				for _, Problem in Problems do
@@ -733,7 +731,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			if Halted then
 				Chain:Set("")
 				ProgressLabel:Set("Stopped")
-				Say(`Stopped the run because a mesh swap changed a part's texture or size. Updated {Swaps} instances before that. The part is selected in the Explorer. Use Undo to put the old ids back.`, true)
+				Say(`Stopped the run because a mesh swap changed a part's texture or size. Updated {Swaps} instances before that. The part is shown below and selected in the Explorer. Use Undo to put the old ids back.`, true)
 				return
 			end
 
@@ -1271,6 +1269,34 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end,
 	}
 	Thread:Configure(Body.Cancel.Button.Stroke) { Color = Color("Line") }
+
+	local View = Body.Stopped.View
+	local Pictured: Instance? = nil
+	View.CurrentCamera = View.Camera
+	Thread:Configure(Body.Stopped) {
+		Visible = Thread:Do(function(Grab)
+			return Grab(Flagged) ~= nil
+		end),
+	}
+	Thread:Configure(View) { BackgroundColor3 = Color("Surface") }
+	Thread:Configure(View.Stroke) { Color = Color("Line") }
+	Thread:Reactive(function(Grab)
+		local Part = Grab(Flagged)
+		if Pictured then
+			Pictured:Destroy()
+			Pictured = nil
+		end
+
+		if not Part then
+			return
+		end
+
+		local Copy = Part:Clone()
+		Copy.CFrame = CFrame.identity
+		Copy.Parent = View
+		Pictured = Copy
+		View.Camera.CFrame = CFrame.lookAt(vector.create(1, 0.7, 1) * Copy.Size.Magnitude, vector.zero)
+	end)
 
 	local function Undo()
 		if Busy:Get() then

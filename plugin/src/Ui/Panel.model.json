@@ -3405,6 +3405,97 @@
 							]
 						}
 					]
+				},
+				{
+					"name": "Stopped",
+					"className": "Frame",
+					"properties": {
+						"BackgroundTransparency": {
+							"Float32": 1
+						},
+						"BorderSizePixel": {
+							"Int32": 0
+						},
+						"Size": {
+							"UDim2": [
+								[
+									1,
+									0
+								],
+								[
+									0,
+									130
+								]
+							]
+						},
+						"LayoutOrder": {
+							"Int32": 13
+						},
+						"Visible": {
+							"Bool": false
+						}
+					},
+					"children": [
+						{
+							"name": "View",
+							"className": "ViewportFrame",
+							"properties": {
+								"BackgroundTransparency": {
+									"Float32": 0
+								},
+								"BorderSizePixel": {
+									"Int32": 0
+								},
+								"Size": {
+									"UDim2": [
+										[
+											1,
+											0
+										],
+										[
+											1,
+											0
+										]
+									]
+								}
+							},
+							"children": [
+								{
+									"name": "Corner",
+									"className": "UICorner",
+									"properties": {
+										"CornerRadius": {
+											"UDim": [
+												0,
+												8
+											]
+										}
+									}
+								},
+								{
+									"name": "Stroke",
+									"className": "UIStroke",
+									"properties": {
+										"ApplyStrokeMode": {
+											"Enum": 1
+										},
+										"Thickness": {
+											"Float32": 1
+										}
+									}
+								},
+								{
+									"name": "Camera",
+									"className": "Camera",
+									"properties": {
+										"FieldOfView": {
+											"Float32": 40
+										}
+									}
+								}
+							]
+						}
+					]
 				}
 			]
 		},
