@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -245,8 +247,15 @@ func (a *App) routes(mux *http.ServeMux) {
 		}
 	})))
 	files := http.FileServerFS(frontendFS())
+	page, _ := fs.ReadFile(frontendFS(), "index.html")
+	page = bytes.ReplaceAll(page, []byte("{{version}}"), []byte(version))
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Write(page)
+			return
+		}
 		files.ServeHTTP(w, r)
 	}))
 }

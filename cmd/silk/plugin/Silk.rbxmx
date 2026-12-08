@@ -8,7 +8,7 @@ local Faye = require(script.Packages.Faye)
 local Trove = require(script.Packages.Trove)
 local Ui = require(script.Ui)
 
-local Version = "2.2.1"
+local Version = "2.2.2"
 
 local Cleaner = Trove.new()
 local Toolbar = plugin:CreateToolbar("Silk")

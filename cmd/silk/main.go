@@ -24,7 +24,7 @@ import (
 	"github.com/wokealot/Silk/internal/store"
 )
 
-const version = "2.2.1"
+const version = "2.2.2"
 
 //go:embed frontend
 var frontend embed.FS

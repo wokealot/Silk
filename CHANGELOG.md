@@ -1,3 +1,7 @@
+# 2.2.2
+
+- Fixed the Silk window still showing the old black icon in the taskbar.
+
 # 2.2.1
 
 - The plugin shows its version next to the name, and warns when Silk is on a different version.
