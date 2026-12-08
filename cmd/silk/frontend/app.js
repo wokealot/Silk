@@ -443,6 +443,62 @@ function renderWho() {
   who.append(text);
 }
 
+function closeWhoMenu() {
+  $("who-menu").hidden = true;
+  $("who").setAttribute("aria-expanded", "false");
+}
+
+function addAccount() {
+  closeWhoMenu();
+  location.hash = "#setup";
+  $("step-cookie").classList.add("open");
+  $("cookie").focus();
+}
+
+async function switchAccount(id, row) {
+  const menu = $("who-menu");
+  menu.querySelector(".menu-msg")?.remove();
+  row.disabled = true;
+  try {
+    await post("/api/account/switch", { id });
+    closeWhoMenu();
+    refresh();
+  } catch (err) {
+    row.disabled = false;
+    menu.append(el("p", { class: "menu-msg" }, err.message));
+  }
+}
+
+function renderWhoMenu() {
+  const accounts = (state.app && state.app.accounts) || [];
+  const rows = accounts.map((acc) =>
+    el(
+      "button",
+      { class: "menu-item", type: "button", role: "menuitem", ...(acc.active ? { "aria-current": "true" } : {}), onclick: (e) => (acc.active ? closeWhoMenu() : switchAccount(acc.id, e.currentTarget)) },
+      el("span", { class: "initial" }, acc.name.slice(0, 1).toUpperCase()),
+      el("span", { class: "name" }, `@${acc.name}`),
+      el("span", { class: "menu-side" }, acc.active ? "In use" : acc.keySet ? "" : "No key"),
+    ),
+  );
+  rows.push(el("button", { class: "menu-item add", type: "button", role: "menuitem", onclick: addAccount }, el("span", { class: "initial" }, "+"), el("span", { class: "name" }, "Add account")));
+  $("who-menu").replaceChildren(...rows);
+}
+
+$("who").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const menu = $("who-menu");
+  if (!menu.hidden) return closeWhoMenu();
+  renderWhoMenu();
+  menu.hidden = false;
+  $("who").setAttribute("aria-expanded", "true");
+});
+document.addEventListener("click", (e) => {
+  if (!$("who-menu").hidden && !$("who-menu").contains(e.target)) closeWhoMenu();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeWhoMenu();
+});
+
 function setupSteps() {
   const a = state.app;
   return {
@@ -822,7 +878,7 @@ function renderAccounts(accounts) {
           el("button", { class: "small", onclick: (e) => accountAction("/api/account/switch", acc.id, e.currentTarget) }, "Switch"),
           el("button", { class: "small ghost", onclick: (e) => accountAction("/api/account/remove", acc.id, e.currentTarget) }, "Remove"),
         ];
-    return el("li", {}, el("span", { class: "who" }, `@${acc.name}`, acc.keySet ? "" : " (no API key yet)"), ...side);
+    return el("li", {}, el("span", { class: "name" }, `@${acc.name}`, acc.keySet ? "" : " (no API key yet)"), ...side);
   }));
 }
 

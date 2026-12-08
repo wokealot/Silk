@@ -1,6 +1,6 @@
 # 2.2.0
 
-- Silk can keep more than one Roblox account. Add another in Setup and switch between them in Settings.
+- Silk can keep more than one Roblox account. Click your name in the bottom left to switch or add one.
 - Fixed MeshParts losing their texture when their mesh was reuploaded. Size and double-sided are kept too.
 - Images now also cover SurfaceAppearance, MaterialVariant, ScrollingFrame, clothing templates and tool icons.
 - Numbers in scripts on lines about user, place, group, badge, gamepass or product ids are left alone.
