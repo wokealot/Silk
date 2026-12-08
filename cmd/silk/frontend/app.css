@@ -583,7 +583,7 @@ button:not(:disabled):active, .link:active { transform: scale(0.97); transition:
 .who-row { position: relative; }
 .who-row button.who { background: transparent; border: 0; border-radius: 10px; text-align: left; font-weight: 400; cursor: pointer; transition: background 0.15s; }
 .who-row button.who:hover, .who-row button.who[aria-expanded="true"] { background: var(--raised); filter: none; }
-.who-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 20; display: grid; gap: 2px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); transform-origin: 30% 100%; animation: pop-soft 0.45s var(--spring-pop) backwards; }
+.who-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 20; display: grid; gap: 2px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); transform-origin: 30% 100%; animation: menu-in 0.16s ease-out backwards; }
 .who-menu[hidden] { display: none; }
 .menu-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-weight: 500; text-align: left; }
 .menu-item:hover { background: var(--raised); filter: none; }
@@ -596,3 +596,5 @@ button:not(:disabled):active, .link:active { transform: scale(0.97); transition:
 .menu-msg { margin: 4px 8px 6px; color: var(--bad); font-size: 12px; line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) { .who-menu { animation: none; } }
 .menu-item img.initial { object-fit: cover; }
+@keyframes menu-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.menu-item:not(:disabled):hover, .menu-item:not(:disabled):active, .who-row button.who:not(:disabled):hover, .who-row button.who:not(:disabled):active { transform: none; }
