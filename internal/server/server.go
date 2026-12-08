@@ -105,6 +105,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /runs", s.start)
 	mux.HandleFunc("GET /runs/{id}/results", s.results)
 	mux.HandleFunc("POST /runs/{id}/cancel", s.cancel)
+	mux.HandleFunc("GET /history", s.history)
+	mux.HandleFunc("GET /history/{id}", s.historyRun)
 	mux.HandleFunc("POST /check", s.check)
 	mux.HandleFunc("GET /targets", s.targets)
 	mux.HandleFunc("POST /known", s.known)
@@ -382,6 +384,35 @@ func (s *Server) results(w http.ResponseWriter, r *http.Request) {
 			return ids
 		}(),
 	})
+}
+
+func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	place, _ := strconv.ParseInt(r.URL.Query().Get("placeId"), 10, 64)
+	type entry struct {
+		ID        string    `json:"id"`
+		AssetType string    `json:"assetType"`
+		Ended     time.Time `json:"ended"`
+		Count     int       `json:"count"`
+	}
+	out := []entry{}
+	runs, _ := s.st.Runs()
+	for _, run := range runs {
+		if run.PlaceID == place && len(run.Pairs) > 0 && len(out) < 20 {
+			out = append(out, entry{run.ID, run.AssetType, run.Ended, len(run.Pairs)})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"runs": out})
+}
+
+func (s *Server) historyRun(w http.ResponseWriter, r *http.Request) {
+	runs, _ := s.st.Runs()
+	for _, run := range runs {
+		if run.ID == r.PathValue("id") {
+			writeJSON(w, http.StatusOK, map[string]any{"assetType": run.AssetType, "pairs": run.Pairs})
+			return
+		}
+	}
+	reason(w, http.StatusNotFound, "that run isn't in Silk's history anymore")
 }
 
 func (s *Server) targets(w http.ResponseWriter, r *http.Request) {

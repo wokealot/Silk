@@ -4,6 +4,7 @@ export type Status = { Connected: boolean, Ready: boolean, Reason: string?, Prob
 export type Progress = { Pairs: { { OldId: number, NewId: number } }, Total: number, Handled: number, Failed: number, FailedIds: { number }, Reasons: { [string]: number }, State: string, Reason: string?, Done: boolean }
 export type CheckItem = { Id: number, Name: string, Status: string }
 export type Target = { Id: number, Name: string, IsGroup: boolean }
+export type PastRun = { Id: string, Kind: string, Ended: string, Count: number }
 
 local Link = {}
 Link.__index = Link
@@ -157,6 +158,34 @@ function Link.Targets(self : Link): (boolean, any)
 		table.insert(Targets, { Id = Group.id, Name = Group.name, IsGroup = true })
 	end
 	return true, Targets
+end
+
+function Link.History(self : Link, PlaceId : number): (boolean, any)
+	local Path = `/history?placeId={PlaceId}`
+	local Ok, Code, Data, Err = self:Request("GET", Path)
+	if not Ok or not Data or not Data.runs then
+		return false, Report("GET", Path, Code, Data, Err)
+	end
+
+	local Runs: { PastRun } = {}
+	for _, Run in Data.runs do
+		table.insert(Runs, { Id = Run.id, Kind = Run.assetType, Ended = Run.ended, Count = Run.count })
+	end
+	return true, Runs
+end
+
+function Link.Pairs(self : Link, RunId : string): (boolean, any)
+	local Path = `/history/{RunId}`
+	local Ok, Code, Data, Err = self:Request("GET", Path)
+	if not Ok or not Data or not Data.pairs then
+		return false, Report("GET", Path, Code, Data, Err)
+	end
+
+	local Reversed = {}
+	for _, Pair in Data.pairs do
+		table.insert(Reversed, { OldId = Pair.newId, NewId = Pair.oldId })
+	end
+	return true, Reversed
 end
 
 function Link.Cancel(self : Link, RunId : string)

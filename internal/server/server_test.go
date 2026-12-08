@@ -424,3 +424,42 @@ func TestCancelRoute(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+func TestHistoryRoutes(t *testing.T) {
+	s, srv := setup(t, &fake{}, store.Settings{Cookie: "c", UserKey: "uk"})
+	now := time.Now()
+	s.st.SaveRun(store.RunRecord{ID: "a", AssetType: "Animation", PlaceID: 5, Started: now.Add(-time.Hour), Ended: now.Add(-time.Hour), Pairs: []store.Pair{{OldID: 1, NewID: 2}}})
+	s.st.SaveRun(store.RunRecord{ID: "b", AssetType: "Sound", PlaceID: 6, Started: now, Ended: now, Pairs: []store.Pair{{OldID: 3, NewID: 4}}})
+	s.st.SaveRun(store.RunRecord{ID: "c", AssetType: "Mesh", PlaceID: 5, Started: now, Ended: now})
+
+	var list struct {
+		Runs []struct {
+			ID        string `json:"id"`
+			AssetType string `json:"assetType"`
+			Count     int    `json:"count"`
+		} `json:"runs"`
+	}
+	resp, err := http.Get(srv.URL + "/history?placeId=5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	json.NewDecoder(resp.Body).Decode(&list)
+	resp.Body.Close()
+	if len(list.Runs) != 1 || list.Runs[0].ID != "a" || list.Runs[0].Count != 1 {
+		t.Fatalf("runs %+v", list.Runs)
+	}
+
+	var one struct {
+		AssetType string       `json:"assetType"`
+		Pairs     []store.Pair `json:"pairs"`
+	}
+	resp, err = http.Get(srv.URL + "/history/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	json.NewDecoder(resp.Body).Decode(&one)
+	resp.Body.Close()
+	if one.AssetType != "Animation" || len(one.Pairs) != 1 || one.Pairs[0].NewID != 2 {
+		t.Fatalf("run %+v", one)
+	}
+}

@@ -7,6 +7,8 @@ local Scanner = require(script.Parent.Scanner)
 
 export type Pair = { OldId: number, NewId: number }
 
+local Unsafe = "the mesh swap changed this part's texture or size"
+
 local function Digits(Id : number): string
 	return string.format("%d", Id)
 end
@@ -31,6 +33,10 @@ local function SwapMeshPart(Part : MeshPart, NewId : number)
 	Part.TextureContent = Texture
 	Part.DoubleSided = DoubleSided
 	Part.Size = Size
+
+	if Part.TextureContent.Uri ~= Texture.Uri or (Part.Size - Size).Magnitude > 0.001 then
+		error(Unsafe, 0)
+	end
 end
 
 local function SwapContent(Item : Instance, Name : string, Value : Content, OldId : number, NewId : number)
@@ -84,7 +90,10 @@ local function SwapInstance(Item : Instance, AssetType : string, OldId : number,
 	if Names then
 		for _, Name in Names do
 			if string.sub(Name, -7) == "Content" then
-				pcall(SwapProperty, Item, Name, OldId, NewId)
+				local Ok, Err = pcall(SwapProperty, Item, Name, OldId, NewId)
+				if not Ok and Err == Unsafe then
+					error(Err, 0)
+				end
 				continue
 			end
 
@@ -115,10 +124,11 @@ local function SwapScript(Item : LuaSourceContainer, Pairs : { Pair })
 	end)
 end
 
-local function Swap(Found : { [number]: { Instance } }, AssetType : string, Pairs : { Pair }): (number, { string })
+local function Swap(Found : { [number]: { Instance } }, AssetType : string, Pairs : { Pair }): (number, { string }, Instance?)
 	local Scripts: { [LuaSourceContainer]: { Pair } } = {}
 	local Problems = {}
 	local Changed = 0
+	local Halted: Instance? = nil
 	local Recording = ChangeHistoryService:TryBeginRecording("Silk swap ids")
 
 	local function Try(Callback : () -> (), Item : Instance)
@@ -128,11 +138,16 @@ local function Swap(Found : { [number]: { Instance } }, AssetType : string, Pair
 			return
 		end
 
+		Halted = Halted or if Err == Unsafe then Item else nil
 		table.insert(Problems, `{Item:GetFullName()}: {Err}`)
 	end
 
 	for _, Pair in Pairs do
 		for _, Item in Found[Pair.OldId] or {} do
+			if Halted then
+				break
+			end
+
 			if Item:IsA("LuaSourceContainer") then
 				Scripts[Item] = Scripts[Item] or {}
 				table.insert(Scripts[Item], Pair)
@@ -159,7 +174,7 @@ local function Swap(Found : { [number]: { Instance } }, AssetType : string, Pair
 		ChangeHistoryService:FinishRecording(Recording, Enum.FinishRecordingOperation.Commit)
 	end
 
-	return Changed, Problems
+	return Changed, Problems, Halted
 end
 
 return table.freeze({

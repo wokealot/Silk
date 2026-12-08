@@ -1,7 +1,9 @@
 # 2.2.0
 
 - Silk can keep more than one Roblox account. Click your name in the bottom left to switch or add one.
+- Undo works for earlier runs too, even after closing Studio. Press "Undo an earlier run" in the plugin and pick one.
 - Fixed MeshParts losing their texture when their mesh was reuploaded. Size and double-sided are kept too.
+- If a mesh swap ever changes a part's texture or size, the run stops and that part is selected so you can see it.
 - Images now also cover SurfaceAppearance, MaterialVariant, ScrollingFrame, clothing templates and tool icons.
 - Numbers in scripts on lines about user, place, group, badge, gamepass or product ids are left alone.
 - If an asset Silk uploaded before was deleted, it is uploaded again instead of reusing the dead id.

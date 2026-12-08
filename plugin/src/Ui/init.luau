@@ -28,7 +28,7 @@ local DefaultSources = { Scripts = true, Strings = true, Numbers = false }
 local Wanted = { upload = true, reuploaded = true }
 local Matching = { upload = true, reuploaded = true, yours = true }
 local Words = { Animation = "animations", Sound = "sounds", Mesh = "meshes", Image = "images" }
-local Titles = { Targets = "Upload to", Quota = "Not enough sound uploads" }
+local Titles = { Targets = "Upload to", Quota = "Not enough sound uploads", Runs = "Undo a run" }
 
 local ImageKinds = {
 	{ Name = "Decals", Classes = { "Decal", "Texture", "Shirt", "Pants", "ShirtGraphic" } },
@@ -119,6 +119,15 @@ local function Why(Reasons : { [string]: number }): string
 		table.insert(Text, `{Parts[Index].Count}× {string.lower(Parts[Index].Reason)}`)
 	end
 	return table.concat(Text, ", ")
+end
+
+local function When(Ended : string): string
+	local Ok, Stamp = pcall(DateTime.fromIsoDate, Ended)
+	if not Ok or not Stamp then
+		return Ended
+	end
+
+	return Stamp:FormatLocalTime("lll", "en-us")
 end
 
 local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any, Cleaner : any, Version : string)
@@ -677,15 +686,21 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		table.insert(History, Record)
 		local Swaps = 0
 		local Missed = 0
+		local Halted = false
 		local Samples = {}
 		Connection:Follow(RunIdOrReason, function(Update)
 			if #Update.Pairs > 0 then
 				table.move(Update.Pairs, 1, #Update.Pairs, #Record.Pairs + 1, Record.Pairs)
 				Undoable:Set(Undoable:Get() + #Update.Pairs)
 
-				local Changed, Problems = Swapper.Swap(Found, Kind, Update.Pairs)
+				local Changed, Problems, Unsafe = Swapper.Swap(Found, Kind, Update.Pairs)
 				Swaps += Changed
 				Missed += #Problems
+				if Unsafe and not Halted then
+					Halted = true
+					Selection:Set({ Unsafe })
+					Connection:Cancel(RunIdOrReason)
+				end
 				for _, Problem in Problems do
 					warn(`Silk couldn't swap {Problem}`)
 				end
@@ -712,6 +727,13 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				Chain:Set("")
 				ProgressLabel:Set("Stopped")
 				Say(`Lost track of this run: {Update.Reason}. Swapped {Swaps} instances before that.`, true)
+				return
+			end
+
+			if Halted then
+				Chain:Set("")
+				ProgressLabel:Set("Stopped")
+				Say(`Stopped the run because a mesh swap changed a part's texture or size. Updated {Swaps} instances before that. The part is selected in the Explorer. Use Undo to put the old ids back.`, true)
 				return
 			end
 
@@ -981,6 +1003,55 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Overlay:Set({ Mode = "Targets", Targets = Result })
 	end
 
+	local function UndoRun(Run : Link.PastRun)
+		Overlay:Set(nil)
+		if not Idle() then
+			return
+		end
+
+		Phase:Set({ Step = "Undoing", From = "Undo" })
+		ProgressLabel:Set("Putting old ids back")
+		local Ok, Err = pcall(function()
+			local Got, Reversed = Connection:Pairs(Run.Id)
+			if not Got then
+				Say(Reversed, true)
+				return
+			end
+
+			local Found = Scanner.Scan(Run.Kind, PlaceRoots(), Sources:Get(), Classes(Run.Kind))
+			local Changed, Problems = Swapper.Swap(Found, Run.Kind, Reversed)
+			for _, Problem in Problems do
+				warn(`Silk couldn't undo {Problem}`)
+			end
+
+			local Unchanged = if #Problems > 0 then ` {#Problems} couldn't be changed, see the Output window.` else ""
+			Say(`Put the old ids back on {Changed} instances.{Unchanged}`, #Problems > 0)
+		end)
+		Settle()
+		Rescan()
+
+		if not Ok then
+			warn(`[Silk] Undo failed: {Err}`)
+			Say(`Something went wrong: {Err}. The details are in the Output window.`, true)
+		end
+	end
+
+	local function OpenRuns()
+		if not Idle() then
+			return
+		end
+
+		Say("Loading earlier runs…")
+		local Ok, Result = Connection:History(game.PlaceId)
+		if not Ok then
+			Say(Result, true)
+			return
+		end
+
+		Say("")
+		Overlay:Set({ Mode = "Runs", Runs = Result })
+	end
+
 	local function Mode(Grab : (any) -> any): string?
 		local Current = Grab(Overlay)
 		return Current and Current.Mode
@@ -1027,6 +1098,10 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 				return "Pick who owns the new uploads. Silk remembers this for this place."
 			end
 
+			if Current.Mode == "Runs" then
+				return if #Current.Runs == 0 then "Silk has no earlier runs for this place." else "Pick a run to put its old ids back. Works on ids that are still in the place."
+			end
+
 			if Current.Mode == "Quota" then
 				local Left = Current.Plan.QuotaLeft
 				if Left == 0 then
@@ -1042,7 +1117,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		BackgroundColor3 = Color("Accent"),
 		TextColor3 = Color("AccentInk"),
 		Visible = Thread:Do(function(Grab)
-			return Mode(Grab) ~= "Targets"
+			return Mode(Grab) == "Quota"
 		end),
 		Text = Thread:Do(function(Grab)
 			local Current = Grab(Overlay)
@@ -1098,6 +1173,18 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 					end,
 					Activate = function()
 						SetTarget(Choice)
+					end,
+				})
+			end
+		elseif Current.Mode == "Runs" then
+			for _, Run in Current.Runs do
+				table.insert(List, {
+					Label = `{Run.Count} {Words[Run.Kind] or Run.Kind}`,
+					Sub = When(Run.Ended),
+					Tag = "Undo",
+					Strong = true,
+					Activate = function()
+						UndoRun(Run)
 					end,
 				})
 			end
@@ -1186,7 +1273,12 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	Thread:Configure(Body.Cancel.Button.Stroke) { Color = Color("Line") }
 
 	local function Undo()
-		if Busy:Get() or Undoable:Get() == 0 then
+		if Busy:Get() then
+			return
+		end
+
+		if Undoable:Get() == 0 then
+			OpenRuns()
 			return
 		end
 
@@ -1215,12 +1307,15 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 	Thread:Configure(Body.Undo) {
 		Visible = Thread:Do(function(Grab)
-			return not Grab(Busy) and Grab(Phase).Step == "" and Grab(Undoable) > 0
+			return not Grab(Busy) and Grab(Phase).Step == ""
 		end),
 	}
 	Thread:Configure(Body.Undo.Button) {
 		BackgroundColor3 = Color("Base"),
 		TextColor3 = Color("Text"),
+		Text = Thread:Do(function(Grab)
+			return if Grab(Undoable) > 0 then "Undo last run" else "Undo an earlier run"
+		end),
 		Activated = Undo,
 	}
 	Thread:Configure(Body.Undo.Button.Stroke) { Color = Color("Line") }
