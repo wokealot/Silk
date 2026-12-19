@@ -401,7 +401,7 @@ func (r *Run) end(it *item, s State, reason string, newID int64) bool {
 }
 
 func (r *Run) complete(it *item, newID int64) {
-	if err := r.st.MapPut(it.ID, r.target, newID); err != nil {
+	if err := r.st.MapPutLater(it.ID, r.target, newID); err != nil {
 		r.log("warn", "could not save id map: "+err.Error())
 	}
 	r.end(it, StateDone, "", newID)
@@ -1075,6 +1075,9 @@ func (r *Run) finish() {
 	r.emitRunLocked()
 	r.mu.Unlock()
 
+	if err := r.st.Flush(); err != nil {
+		r.log("warn", "could not save id map: "+err.Error())
+	}
 	if len(r.items) > 0 {
 		if err := r.st.SaveRun(rec); err != nil {
 			r.log("warn", "could not save run history: "+err.Error())

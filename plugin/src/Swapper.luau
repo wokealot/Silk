@@ -128,6 +128,7 @@ local function Swap(Found : { [number]: { Instance } }, AssetType : string, Pair
 	local Scripts: { [LuaSourceContainer]: { Pair } } = {}
 	local Problems = {}
 	local Changed = 0
+	local Tried = 0
 	local Halted: Instance? = nil
 	local Recording = ChangeHistoryService:TryBeginRecording("Silk swap ids")
 
@@ -158,7 +159,8 @@ local function Swap(Found : { [number]: { Instance } }, AssetType : string, Pair
 				SwapInstance(Item, AssetType, Pair.OldId, Pair.NewId)
 			end, Item)
 
-			if Changed % 50 == 0 then
+			Tried += 1
+			if Tried % 50 == 0 then
 				task.wait()
 			end
 		end

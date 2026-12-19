@@ -51,6 +51,21 @@ func New(st *store.Store, api pipeline.API, version string, user func() roblox.U
 	return &Server{st: st, api: api, version: version, user: user, runs: map[string]*pipeline.Run{}}
 }
 
+func (s *Server) track(run *pipeline.Run) {
+	for id, old := range s.runs {
+		if old == s.cur {
+			continue
+		}
+		select {
+		case <-old.Done():
+			delete(s.runs, id)
+		default:
+		}
+	}
+	s.cur = run
+	s.runs[run.ID] = run
+}
+
 func (s *Server) Current() *pipeline.Run {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -195,8 +210,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 
 	run := pipeline.Start(context.Background(), s.api, s.st, cfg)
-	s.cur = run
-	s.runs[run.ID] = run
+	s.track(run)
 	if s.OnRun != nil {
 		go s.OnRun(run)
 	}
@@ -227,8 +241,7 @@ func (s *Server) Retry() (*pipeline.Run, error) {
 	cfg := s.cur.Config()
 	cfg.IDs, cfg.Deferred, cfg.Key, cfg.Limits = ids, nil, set.UserKey, s.Limits
 	run := pipeline.Start(context.Background(), s.api, s.st, cfg)
-	s.cur = run
-	s.runs[run.ID] = run
+	s.track(run)
 	if s.OnRun != nil {
 		go s.OnRun(run)
 	}
@@ -270,8 +283,7 @@ func (s *Server) Resume(a store.ActiveRun) (*pipeline.Run, error) {
 		Key:         set.UserKey,
 		Limits:      s.Limits,
 	})
-	s.cur = run
-	s.runs[run.ID] = run
+	s.track(run)
 	if s.OnRun != nil {
 		go s.OnRun(run)
 	}

@@ -368,7 +368,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 
 	local Pending = false
 	local function Changed()
-		if Pending or not Widget.Enabled then
+		if Pending or not Widget.Enabled or Busy:Get() then
 			return
 		end
 

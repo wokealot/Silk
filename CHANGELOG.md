@@ -1,3 +1,10 @@
+# 2.2.4
+
+- Big runs are faster: Silk saves its id list about once a second instead of after every asset.
+- The dashboard no longer re-reads every past run from disk each time it refreshes.
+- Silk forgets finished runs it no longer needs instead of keeping them in memory.
+- The plugin no longer rescans the place over and over while a run is swapping ids.
+
 # 2.2.3
 
 - Fixed the plugin saying "Silk isn't running" on newer Studio versions. Studio now refuses requests to 127.0.0.1, so the plugin talks to Silk over localhost instead.
