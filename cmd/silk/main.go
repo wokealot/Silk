@@ -24,7 +24,7 @@ import (
 	"github.com/wokealot/Silk/internal/store"
 )
 
-const version = "2.2.2"
+const version = "2.2.3"
 
 //go:embed frontend
 var frontend embed.FS
@@ -197,6 +197,15 @@ func main() {
 			app.quit()
 		}
 	}()
+	if ln6, err := net.Listen("tcp", fmt.Sprintf("[::1]:%d", set.Port)); err == nil {
+		go func() {
+			if err := httpSrv.Serve(ln6); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Println("serve ipv6:", err)
+			}
+		}()
+	} else {
+		log.Println("listen ipv6:", err)
+	}
 
 	startTray(app.openWindow, func() {
 		srv.Suspend()

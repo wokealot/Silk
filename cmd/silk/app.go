@@ -217,7 +217,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.Handle("/api/", uiGuard(a.token, api))
 
 	plugin := a.logFailures(a.srv.Handler())
-	for _, p := range []string{"/status", "/runs", "/runs/", "/check", "/targets", "/known"} {
+	for _, p := range []string{"/status", "/runs", "/runs/", "/check", "/targets", "/known", "/history", "/history/"} {
 		mux.Handle(p, pluginGuard(plugin))
 	}
 	mux.Handle("POST /handoff", pluginGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

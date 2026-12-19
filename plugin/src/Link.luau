@@ -1,6 +1,6 @@
 local HttpService = game:GetService("HttpService")
 
-export type Status = { Connected: boolean, Ready: boolean, Reason: string?, Problem: string?, User: string?, Version: string?, Accent: string? }
+export type Status = { Connected: boolean, Ready: boolean, Reason: string?, Problem: string?, Label: string?, User: string?, Version: string?, Accent: string? }
 export type Progress = { Pairs: { { OldId: number, NewId: number } }, Total: number, Handled: number, Failed: number, FailedIds: { number }, Reasons: { [string]: number }, State: string, Reason: string?, Done: boolean }
 export type CheckItem = { Id: number, Name: string, Status: string }
 export type Target = { Id: number, Name: string, IsGroup: boolean }
@@ -11,9 +11,12 @@ Link.__index = Link
 
 export type Link = typeof(setmetatable({} :: {
 	Port: number,
+	Host: string,
 	Threads: { thread },
 	Stopped: boolean,
 }, Link))
+
+local Hosts = { "localhost", "127.0.0.1" }
 
 local Reasons = {
 	[401] = "Silk needs a cookie or API key, check its settings",
@@ -23,16 +26,49 @@ local Reasons = {
 }
 
 function Link.new(Port : number): Link
-	return setmetatable({ Port = Port, Threads = {}, Stopped = false }, Link)
+	return setmetatable({ Port = Port, Host = Hosts[1], Threads = {}, Stopped = false }, Link)
+end
+
+local function Disabled(Err : string?): boolean
+	return Err ~= nil and string.find(Err, "not enabled", 1, true) ~= nil
+end
+
+local function Unreachable(Err : string?): boolean
+	if not Err then
+		return true
+	end
+
+	local Lowered = string.lower(Err)
+	return string.find(Lowered, "connectfail", 1, true) ~= nil or string.find(Lowered, "timedout", 1, true) ~= nil or string.find(Lowered, "timed out", 1, true) ~= nil
+end
+
+local function Send(Host : string, Port : number, Method : string, Path : string, Encoded : string?): (boolean, any)
+	return pcall(HttpService.RequestAsync, HttpService, {
+		Url = `http://{Host}:{Port}{Path}`,
+		Method = Method,
+		Headers = { ["Content-Type"] = "application/json" },
+		Body = Encoded,
+	})
 end
 
 function Link.Request(self : Link, Method : string, Path : string, Body : any?): (boolean, number, any, string?)
-	local Ok, Response = pcall(HttpService.RequestAsync, HttpService, {
-		Url = `http://127.0.0.1:{self.Port}{Path}`,
-		Method = Method,
-		Headers = { ["Content-Type"] = "application/json" },
-		Body = if Body ~= nil then HttpService:JSONEncode(Body) else nil,
-	})
+	local Encoded = if Body ~= nil then HttpService:JSONEncode(Body) else nil
+	local Ok, Response = Send(self.Host, self.Port, Method, Path, Encoded)
+
+	if not Ok and not Disabled(tostring(Response)) then
+		for _, Host in Hosts do
+			if Host == self.Host then
+				continue
+			end
+
+			local Again, Other = Send(Host, self.Port, Method, Path, Encoded)
+			if Again then
+				self.Host = Host
+				Ok, Response = Again, Other
+				break
+			end
+		end
+	end
 
 	if not Ok then
 		return false, 0, nil, tostring(Response)
@@ -47,12 +83,12 @@ function Link.Request(self : Link, Method : string, Path : string, Body : any?):
 end
 
 local function Explain(Code : number, Data : any, Err : string?): string
-	if Err and string.find(Err, "not enabled", 1, true) then
+	if Disabled(Err) then
 		return "HTTP requests are off for this place. Turn on Allow HTTP Requests in Game Settings > Security"
 	end
 
 	if Code == 0 then
-		return "Silk isn't running, open Silk.exe first"
+		return if Unreachable(Err) then "Silk isn't running, open Silk.exe first" else `Studio blocked the request to Silk: {Err}`
 	end
 
 	if Data and Data.reason and Data.reason ~= "" then
@@ -75,9 +111,12 @@ end
 
 function Link.Watch(self : Link, OnStatus : (Status) -> ())
 	self:Spawn(function()
+		local Warned: string? = nil
+
 		while not self.Stopped do
 			local Ok, Code, Data, Err = self:Request("GET", "/status")
 			if Ok and Data then
+				Warned = nil
 				OnStatus({
 					Connected = true,
 					Ready = Data.ready,
@@ -87,7 +126,16 @@ function Link.Watch(self : Link, OnStatus : (Status) -> ())
 					Accent = Data.accent,
 				})
 			else
-				OnStatus({ Connected = false, Ready = false, Problem = Explain(Code, Data, Err) })
+				local Problem = Explain(Code, Data, Err)
+				local Down = Code == 0 and Unreachable(Err)
+				local Label = if Disabled(Err) then "Turn on HTTP requests" elseif Down then "Silk isn't running" elseif Code == 0 then "Studio blocked Silk" else "Silk isn't answering"
+				if not Down and Warned ~= Problem then
+					Warned = Problem
+					local Detail = if Code ~= 0 then ` (HTTP {Code})` else ""
+					warn(`[Silk] Can't reach Silk: {Problem}{Detail}`)
+				end
+
+				OnStatus({ Connected = false, Ready = false, Problem = Problem, Label = Label })
 			end
 
 			task.wait(1)

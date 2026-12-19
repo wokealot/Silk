@@ -1,3 +1,9 @@
+# 2.2.3
+
+- Fixed the plugin saying "Silk isn't running" on newer Studio versions. Studio now refuses requests to 127.0.0.1, so the plugin talks to Silk over localhost instead.
+- Fixed "Undo an earlier run" failing with a version mismatch message.
+- When Studio blocks the plugin from reaching Silk, the plugin says so and prints the real reason in the Output window.
+
 # 2.2.2
 
 - Fixed the Silk window and Silk.exe still showing the old black icon after updating.

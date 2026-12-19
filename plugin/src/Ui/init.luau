@@ -410,7 +410,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Text = Thread:Do(function(Grab)
 			local Current = Grab(Status)
 			if not Current.Connected then
-				return if Current.Problem and string.find(Current.Problem, "HTTP", 1, true) then "Turn on HTTP requests" else "Silk isn't running"
+				return Current.Label or "Silk isn't running"
 			end
 			if Current.Version and Current.Version ~= Version then
 				return `Silk is v{Current.Version}, update to match`
