@@ -55,7 +55,7 @@ go generate ./cmd/silk
 go build -ldflags="-H windowsgui" -o Silk.exe ./cmd/silk
 ```
 
-Needs Go 1.24 or newer. Releases are built with the latest stable Go.
+Needs Go 1.27 or newer. Releases are built with the latest stable Go.
 
 ## Credits
 

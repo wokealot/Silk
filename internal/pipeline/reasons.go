@@ -7,6 +7,14 @@ import (
 	"github.com/wokealot/Silk/internal/roblox"
 )
 
+func explainUpload(err error) (string, bool) {
+	var status *roblox.StatusError
+	if errors.As(err, &status) && (status.Code == 401 || status.Code == 403) {
+		return "Not allowed to upload here, check your API key's permissions", true
+	}
+	return explain(err)
+}
+
 func explain(err error) (string, bool) {
 	var status *roblox.StatusError
 	var limited *roblox.RateLimitError

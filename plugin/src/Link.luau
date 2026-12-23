@@ -14,7 +14,14 @@ export type Link = typeof(setmetatable({} :: {
 	Host: string,
 	Threads: { thread },
 	Stopped: boolean,
+	Online: boolean,
+	SeenAt: number,
 }, Link))
+
+local Cancelled = "Cancelled."
+local SlowAfter = 8
+local BatchSize = 50
+local BatchesAtOnce = 4
 
 local Hosts = { "localhost", "127.0.0.1" }
 
@@ -26,7 +33,7 @@ local Reasons = {
 }
 
 function Link.new(Port : number): Link
-	return setmetatable({ Port = Port, Host = Hosts[1], Threads = {}, Stopped = false }, Link)
+	return setmetatable({ Port = Port, Host = Hosts[1], Threads = {}, Stopped = false, Online = false, SeenAt = 0 }, Link)
 end
 
 local function Disabled(Err : string?): boolean
@@ -38,8 +45,16 @@ local function Unreachable(Err : string?): boolean
 		return true
 	end
 
+	return string.find(string.lower(Err), "connectfail", 1, true) ~= nil
+end
+
+local function TimedOut(Err : string?): boolean
+	if not Err then
+		return false
+	end
+
 	local Lowered = string.lower(Err)
-	return string.find(Lowered, "connectfail", 1, true) ~= nil or string.find(Lowered, "timedout", 1, true) ~= nil or string.find(Lowered, "timed out", 1, true) ~= nil
+	return string.find(Lowered, "timedout", 1, true) ~= nil or string.find(Lowered, "timed out", 1, true) ~= nil
 end
 
 local function Send(Host : string, Port : number, Method : string, Path : string, Encoded : string?): (boolean, any)
@@ -55,7 +70,8 @@ function Link.Request(self : Link, Method : string, Path : string, Body : any?):
 	local Encoded = if Body ~= nil then HttpService:JSONEncode(Body) else nil
 	local Ok, Response = Send(self.Host, self.Port, Method, Path, Encoded)
 
-	if not Ok and not Disabled(tostring(Response)) then
+	local Failure = tostring(Response)
+	if not Ok and not Disabled(Failure) and not Unreachable(Failure) and not TimedOut(Failure) then
 		for _, Host in Hosts do
 			if Host == self.Host then
 				continue
@@ -74,6 +90,7 @@ function Link.Request(self : Link, Method : string, Path : string, Body : any?):
 		return false, 0, nil, tostring(Response)
 	end
 
+	self.SeenAt = os.clock()
 	local Decoded = nil
 	pcall(function()
 		Decoded = HttpService:JSONDecode(Response.Body)
@@ -82,9 +99,30 @@ function Link.Request(self : Link, Method : string, Path : string, Body : any?):
 	return Response.Success, Response.StatusCode, Decoded, nil
 end
 
+function Link.Await(self : Link, Method : string, Path : string, Body : any?, Halted : () -> boolean): (boolean, number, any, string?)
+	local Done = false
+	local Ok, Code, Data, Err = false, 0, nil, nil
+	self:Spawn(function()
+		Ok, Code, Data, Err = self:Request(Method, Path, Body)
+		Done = true
+	end)
+
+	while not Done do
+		if Halted() then
+			return false, 0, nil, Cancelled
+		end
+		task.wait(0.05)
+	end
+	return Ok, Code, Data, Err
+end
+
 local function Explain(Code : number, Data : any, Err : string?): string
 	if Disabled(Err) then
 		return "HTTP requests are off for this place. Turn on Allow HTTP Requests in Game Settings > Security"
+	end
+
+	if Code == 0 and TimedOut(Err) then
+		return "Silk took too long to answer. Try again in a moment"
 	end
 
 	if Code == 0 then
@@ -106,18 +144,58 @@ local function Report(Method : string, Path : string, Code : number, Data : any,
 end
 
 function Link.Spawn(self : Link, Callback : () -> ())
+	for Index = #self.Threads, 1, -1 do
+		if coroutine.status(self.Threads[Index]) == "dead" then
+			table.remove(self.Threads, Index)
+		end
+	end
 	table.insert(self.Threads, task.spawn(Callback))
 end
 
 function Link.Watch(self : Link, OnStatus : (Status) -> ())
+	local Asked: number? = nil
+	local Clogged = false
+
+	local function Report(Current : Status)
+		self.Online = Current.Connected
+		local Ok, Err = pcall(OnStatus, Current)
+		if not Ok then
+			warn(`[Silk] Couldn't update the panel: {Err}`)
+		end
+	end
+
+	self:Spawn(function()
+		while not self.Stopped do
+			local Now = os.clock()
+			local Limit = if self.Online then 40 else SlowAfter
+			if Asked and Now - Asked > Limit and Now - self.SeenAt > Limit then
+				Report({
+					Connected = false,
+					Ready = false,
+					Label = "Studio is backed up",
+					Problem = "Studio's local requests are backed up, so Silk can't connect yet. Another plugin is probably calling an app that isn't open. Turn that plugin off, then restart Studio",
+				})
+				if not Clogged then
+					Clogged = true
+					warn("[Silk] Studio is taking a long time to send local requests. Another plugin is probably calling a localhost app that isn't open, and Silk has to wait behind it. Turn that plugin off (or open its app), then restart Studio.")
+				end
+			end
+			task.wait(1)
+		end
+	end)
+
 	self:Spawn(function()
 		local Warned: string? = nil
 
 		while not self.Stopped do
+			Asked = os.clock()
 			local Ok, Code, Data, Err = self:Request("GET", "/status")
+			local Took = os.clock() - (Asked :: number)
+			Asked = nil
 			if Ok and Data then
 				Warned = nil
-				OnStatus({
+				Clogged = false
+				Report({
 					Connected = true,
 					Ready = Data.ready,
 					Reason = if Data.reason ~= "" then Data.reason else nil,
@@ -127,18 +205,20 @@ function Link.Watch(self : Link, OnStatus : (Status) -> ())
 				})
 			else
 				local Problem = Explain(Code, Data, Err)
-				local Down = Code == 0 and Unreachable(Err)
-				local Label = if Disabled(Err) then "Turn on HTTP requests" elseif Down then "Silk isn't running" elseif Code == 0 then "Studio blocked Silk" else "Silk isn't answering"
+				local Down = Code == 0 and (Unreachable(Err) or TimedOut(Err))
+				local Label = if Disabled(Err) then "Turn on HTTP requests" elseif Code == 0 and TimedOut(Err) then "Silk isn't answering" elseif Down then "Silk isn't running" elseif Code == 0 then "Studio blocked Silk" else "Silk isn't answering"
 				if not Down and Warned ~= Problem then
 					Warned = Problem
 					local Detail = if Code ~= 0 then ` (HTTP {Code})` else ""
 					warn(`[Silk] Can't reach Silk: {Problem}{Detail}`)
 				end
 
-				OnStatus({ Connected = false, Ready = false, Problem = Problem, Label = Label })
+				if Took < SlowAfter or self.Online then
+					Report({ Connected = false, Ready = false, Problem = Problem, Label = Label })
+				end
 			end
 
-			task.wait(1)
+			task.wait(if Ok then 1 else 2)
 		end
 	end)
 end
@@ -152,30 +232,82 @@ function Link.Start(self : Link, Body : { [string]: any }): (boolean, string)
 	return false, Report("POST", "/runs", Code, Data, Err)
 end
 
-function Link.Check(self : Link, Body : { [string]: any }, OnProgress : ((number, number) -> boolean)?): (boolean, any, number?)
+function Link.Check(self : Link, Body : { [string]: any }, OnProgress : (number, number) -> (), Halted : () -> boolean): (boolean, any, number?)
 	local Ids = Body.ids
-	local Items: { CheckItem } = {}
-	local QuotaLeft = nil
+	local Batches = math.ceil(#Ids / BatchSize)
+	local Workers = math.min(Batches, BatchesAtOnce)
+	local CheckId = HttpService:GenerateGUID(false)
+	local Results: { { any } } = {}
+	local QuotaLeft: number? = nil
+	local Failure: string? = nil
+	local Next = 1
+	local Checked = 0
+	local Finished = 0
 
-	for Start = 1, #Ids, 50 do
-		local Part = table.clone(Body)
-		Part.ids = table.move(Ids, Start, math.min(Start + 49, #Ids), 1, {})
-
-		local Ok, Code, Data, Err = self:Request("POST", "/check", Part)
-		if not Ok or not Data or not Data.items then
-			return false, Report("POST", "/check", Code, Data, Err), nil
-		end
-
-		for _, Item in Data.items do
-			table.insert(Items, { Id = Item.id, Name = Item.name, Status = Item.status })
-		end
-		QuotaLeft = Data.quotaLeft
-
-		if OnProgress and not OnProgress(#Items, #Ids) then
-			return false, "Cancelled.", nil
-		end
+	local function Over(): boolean
+		return Failure ~= nil or Halted()
 	end
 
+	local function RunBatch(Index : number)
+		local First = (Index - 1) * BatchSize + 1
+		local Part = table.clone(Body)
+		Part.checkId = CheckId
+		Part.ids = table.move(Ids, First, math.min(First + BatchSize - 1, #Ids), 1, {})
+
+		local Ok, Code, Data, Err = false, 0, nil, nil
+		for _ = 1, 3 do
+			Ok, Code, Data, Err = self:Await("POST", "/check", Part, Over)
+			if Code ~= 504 or Over() then
+				break
+			end
+		end
+
+		if Over() then
+			return
+		end
+
+		if not Ok or not Data or not Data.items then
+			Failure = Report("POST", "/check", Code, Data, Err)
+			return
+		end
+
+		Results[Index] = Data.items
+		QuotaLeft = Data.quotaLeft
+		Checked += #Part.ids
+		OnProgress(Checked, #Ids)
+	end
+
+	for _ = 1, Workers do
+		self:Spawn(function()
+			while Next <= Batches and not Over() do
+				local Index = Next
+				Next += 1
+				local Ok, Err = pcall(RunBatch, Index)
+				if not Ok then
+					Failure = tostring(Err)
+				end
+			end
+			Finished += 1
+		end)
+	end
+
+	while Finished < Workers and not Over() do
+		task.wait(0.05)
+	end
+
+	if Over() then
+		self:Spawn(function()
+			self:Request("POST", "/check/cancel", { checkId = CheckId })
+		end)
+		return false, if Halted() then Cancelled else Failure, nil
+	end
+
+	local Items: { CheckItem } = {}
+	for Index = 1, Batches do
+		for _, Item in Results[Index] do
+			table.insert(Items, { Id = Item.id, Name = Item.name, Status = Item.status })
+		end
+	end
 	return true, Items, QuotaLeft
 end
 
@@ -237,8 +369,15 @@ function Link.Pairs(self : Link, RunId : string): (boolean, any)
 	return true, Reversed
 end
 
-function Link.Cancel(self : Link, RunId : string)
-	self:Request("POST", `/runs/{RunId}/cancel`)
+function Link.Cancel(self : Link, RunId : string): boolean
+	for Try = 1, 3 do
+		local Ok, Code = self:Request("POST", `/runs/{RunId}/cancel`)
+		if Ok or Code == 404 then
+			return true
+		end
+		task.wait(Try)
+	end
+	return false
 end
 
 function Link.Follow(self : Link, RunId : string, OnProgress : (Progress) -> ())

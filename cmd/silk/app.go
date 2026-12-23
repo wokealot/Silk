@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -38,6 +39,7 @@ type App struct {
 	everSeen   bool
 	latest     release
 	checkedAt  time.Time
+	signingIn  atomic.Bool
 	restart    atomic.Bool
 	updating   atomic.Bool
 	accent     atomic.Value
@@ -63,6 +65,7 @@ type stateView struct {
 	Version   string                `json:"version"`
 	User      roblox.User           `json:"user"`
 	CookieSet bool                  `json:"cookieSet"`
+	SigningIn bool                  `json:"signingIn"`
 	UserKey   string                `json:"userKey"`
 	Accent    string                `json:"accent"`
 	Accounts  []accountView         `json:"accounts"`
@@ -107,6 +110,47 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+func (a *App) signIn(cookie string, tried func()) {
+	defer a.signingIn.Store(false)
+	var once sync.Once
+	defer once.Do(tried)
+	if cookie == "" {
+		return
+	}
+
+	for wait := 2 * time.Second; ; wait = min(wait*2, 30*time.Second) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		u, err := a.client.Authenticated(ctx, strings.TrimSpace(cookie))
+		cancel()
+
+		set, loadErr := a.st.LoadSettings()
+		if a.client.User().ID != 0 || (loadErr == nil && set.Cookie != cookie) {
+			return
+		}
+		if err == nil {
+			a.client.Use(cookie, u)
+			if _, saved := set.Account(u.ID); loadErr == nil && !saved {
+				set.Remember(u.ID, u.Name)
+				a.st.SaveSettings(set)
+			}
+			a.signingIn.Store(false)
+			once.Do(tried)
+			a.broadcastState()
+			return
+		}
+
+		log.Println("saved cookie:", err)
+		if errors.Is(err, roblox.ErrCookieInvalid) {
+			a.signingIn.Store(false)
+			once.Do(tried)
+			a.broadcastState()
+			return
+		}
+		once.Do(tried)
+		time.Sleep(wait)
+	}
+}
+
 func (a *App) routes(mux *http.ServeMux) {
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/state", a.state)
@@ -118,7 +162,8 @@ func (a *App) routes(mux *http.ServeMux) {
 	api.HandleFunc("POST /api/port", a.setPort)
 	api.HandleFunc("POST /api/accent", a.setAccent)
 	api.HandleFunc("POST /api/plugin/install", func(w http.ResponseWriter, r *http.Request) {
-		if err := installPlugin(pluginsDir(), pluginFile); err != nil {
+		set, _ := a.st.LoadSettings()
+		if err := installPlugin(pluginsDir(), pluginFor(set.Port)); err != nil {
 			fail(w, http.StatusInternalServerError, "couldn't write the plugin: "+err.Error())
 			return
 		}
@@ -217,7 +262,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.Handle("/api/", uiGuard(a.token, api))
 
 	plugin := a.logFailures(a.srv.Handler())
-	for _, p := range []string{"/status", "/runs", "/runs/", "/check", "/targets", "/known", "/history", "/history/"} {
+	for _, p := range []string{"/status", "/runs", "/runs/", "/check", "/check/cancel", "/targets", "/known", "/history", "/history/"} {
 		mux.Handle(p, pluginGuard(plugin))
 	}
 	mux.Handle("POST /handoff", pluginGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -278,7 +323,10 @@ func (a *App) currentQuota(force bool) *quotaView {
 	defer cancel()
 	got, err := a.client.AudioQuota(ctx, set.UserKey, u.ID)
 	if err != nil || got.Limit == 0 {
-		return nil
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.quotaAt = time.Now().Add(-30 * time.Second)
+		return a.quota
 	}
 
 	q := &quotaView{Used: got.Used, Limit: got.Limit, ResetAt: got.ResetAt}
@@ -294,6 +342,7 @@ func (a *App) snapshot() stateView {
 		Version:   version,
 		User:      a.client.User(),
 		CookieSet: set.Cookie != "",
+		SigningIn: a.signingIn.Load(),
 		UserKey:   mask(set.UserKey),
 		Accent:    set.Accent,
 		Port:      set.Port,
@@ -413,7 +462,7 @@ func (a *App) watchViewers(grace time.Duration) {
 		everSeen, viewers, lastSeen := a.everSeen, a.viewers, a.lastSeen
 		a.mu.Unlock()
 		running := a.running()
-		if quitDue(everSeen, viewers, lastSeen, grace, running) {
+		if quitDue(everSeen, viewers, lastSeen, grace, running || a.srv.Checking()) {
 			showTray(false)
 			a.quit()
 			return
@@ -449,7 +498,11 @@ func (a *App) saveCookie(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	set, _ := a.st.LoadSettings()
+	set, err := a.st.LoadSettings()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "could not read settings: "+err.Error())
+		return
+	}
 	if u.ID != before && before != 0 {
 		saved, _ := set.Account(u.ID)
 		set.UserKey = saved.UserKey
@@ -491,14 +544,18 @@ func (a *App) saveUserKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	set, _ := a.st.LoadSettings()
+	set, err := a.st.LoadSettings()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "could not read settings: "+err.Error())
+		return
+	}
 	set.UserKey = b.Key
 	set.Remember(u.ID, u.Name)
 	if err := a.st.SaveSettings(set); err != nil {
 		fail(w, http.StatusInternalServerError, "could not save: "+err.Error())
 		return
 	}
-	a.resumeIfKeyPause()
+	a.resumeIfKeyPause(b.Key)
 	a.currentQuota(true)
 	w.WriteHeader(http.StatusNoContent)
 	go a.broadcastState()
@@ -517,7 +574,11 @@ func (a *App) switchAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	set, _ := a.st.LoadSettings()
+	set, err := a.st.LoadSettings()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "could not read settings: "+err.Error())
+		return
+	}
 	if !set.Use(b.ID) {
 		fail(w, http.StatusNotFound, "that account isn't saved")
 		return
@@ -560,7 +621,11 @@ func (a *App) removeAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	set, _ := a.st.LoadSettings()
+	set, err := a.st.LoadSettings()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "could not read settings: "+err.Error())
+		return
+	}
 	set.Forget(b.ID)
 	if err := a.st.SaveSettings(set); err != nil {
 		fail(w, http.StatusInternalServerError, "could not save: "+err.Error())
@@ -570,8 +635,13 @@ func (a *App) removeAccount(w http.ResponseWriter, r *http.Request) {
 	go a.broadcastState()
 }
 
-func (a *App) resumeIfKeyPause() {
-	if run := a.srv.Current(); run != nil && run.Snapshot().State == pipeline.StatePaused {
+func (a *App) resumeIfKeyPause(key string) {
+	run := a.srv.Current()
+	if run == nil || !a.running() || run.Config().UserID != a.client.User().ID {
+		return
+	}
+	run.SetKey(key)
+	if run.Snapshot().Reason == pipeline.KeyRejected {
 		run.Resume()
 	}
 }
@@ -586,7 +656,11 @@ func (a *App) setAccent(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "unknown accent")
 		return
 	}
-	set, _ := a.st.LoadSettings()
+	set, err := a.st.LoadSettings()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "could not read settings: "+err.Error())
+		return
+	}
 	set.Accent = b.Accent
 	if err := a.st.SaveSettings(set); err != nil {
 		fail(w, http.StatusInternalServerError, "could not save: "+err.Error())
@@ -605,7 +679,11 @@ func (a *App) setPort(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "port has to be between 1024 and 49151")
 		return
 	}
-	set, _ := a.st.LoadSettings()
+	set, err := a.st.LoadSettings()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "could not read settings: "+err.Error())
+		return
+	}
 	set.Port = b.Port
 	if err := a.st.SaveSettings(set); err != nil {
 		fail(w, http.StatusInternalServerError, "could not save: "+err.Error())
@@ -724,6 +802,11 @@ func (a *App) avatar(userID int64) string {
 		defer cancel()
 		url, err := a.client.Avatar(ctx, userID)
 		if err != nil || url == "" {
+			time.AfterFunc(time.Minute, func() {
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				delete(a.avatars, userID)
+			})
 			return
 		}
 		a.mu.Lock()

@@ -110,16 +110,18 @@ local function SwapInstance(Item : Instance, AssetType : string, OldId : number,
 end
 
 local function SwapScript(Item : LuaSourceContainer, Pairs : { Pair })
+	local NewIds: { [string]: string } = {}
+	for _, Pair in Pairs do
+		NewIds[Digits(Pair.OldId)] = Digits(Pair.NewId)
+	end
+
 	ScriptEditorService:UpdateSourceAsync(Item, function(Source : string)
 		return (string.gsub(Source, "[^\n]+", function(Line : string)
 			if Scanner.Skips(Line) then
 				return Line
 			end
 
-			for _, Pair in Pairs do
-				Line = ReplaceToken(Line, Pair.OldId, Pair.NewId)
-			end
-			return Line
+			return (string.gsub(Line, "%d+", NewIds))
 		end))
 	end)
 end

@@ -87,5 +87,5 @@ func (c *Client) Locate(ctx context.Context, ids []int64, placeID int64) ([]Loca
 }
 
 func (c *Client) Download(ctx context.Context, url string) ([]byte, error) {
-	return c.Do(ctx, Request{Method: "GET", URL: url})
+	return c.Do(ctx, Request{Method: "GET", URL: url, Slow: true})
 }

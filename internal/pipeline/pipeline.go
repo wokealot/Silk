@@ -52,6 +52,7 @@ const (
 	uploadSlots    = 16
 	censoredName   = "[Censored]"
 	noPlaceReason  = "no place to download through, add one under Place ids"
+	KeyRejected    = "API key was rejected, check it in Settings"
 )
 
 type Limits struct {
@@ -113,7 +114,7 @@ var assetTypes = map[string]assetSpec{
 	"Animation": {[]int32{24}, "Animation", "model/x-rbxm", "animation"},
 	"Sound":     {[]int32{3}, "Audio", "", "sound"},
 	"Mesh":      {[]int32{4}, "Mesh", "model/x-file-mesh-data", "mesh"},
-	"Image":     {[]int32{1, decalType}, "Decal", "", "image"},
+	"Image":     {[]int32{1, decalType}, "Image", "", "image"},
 }
 
 type API interface {
@@ -328,7 +329,22 @@ func (r *Run) Results(after int) ([]store.Pair, int, bool) {
 }
 
 func (r *Run) Config() Config {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	return r.cfg
+}
+
+func (r *Run) SetKey(key string) {
+	b := bucketsFor(key, r.cfg.Limits)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.cfg.Key, r.keyB = key, b
+}
+
+func (r *Run) key() (string, *keyBuckets) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cfg.Key, r.keyB
 }
 
 func (r *Run) FailedIDs() []int64 {
@@ -416,7 +432,9 @@ func (r *Run) failWith(it *item, reason string, retry bool) {
 	r.end(it, StateFailed, reason, 0)
 }
 
-func (r *Run) failErr(it *item, err error) {
+func (r *Run) failErr(it *item, err error) { r.failBecause(it, err, explain) }
+
+func (r *Run) failBecause(it *item, err error, explain func(error) (string, bool)) {
 	if errors.Is(err, roblox.ErrQuota) {
 		r.mu.Lock()
 		it.quota = true
@@ -570,9 +588,14 @@ func (r *Run) call(ctx context.Context, it *item, b *limit.Bucket, fn func() err
 		case errors.Is(err, roblox.ErrCookieInvalid):
 			r.Pause("cookie expired")
 		case errors.Is(err, roblox.ErrAPIKeyInvalid):
-			r.Pause("API key was rejected, check it in Settings")
+			r.Pause(KeyRejected)
 		case transient(err) && retries < 3:
 			retries++
+			if it != nil {
+				r.mu.Lock()
+				it.changed = time.Now()
+				r.mu.Unlock()
+			}
 			if err := sleep(ctx, time.Duration(retries)*time.Second); err != nil {
 				return err
 			}
@@ -633,7 +656,7 @@ func (r *Run) run() {
 			continue
 		}
 		if newID, hit := r.st.MapGet(it.ID, r.target); hit {
-			r.complete(it, newID)
+			r.end(it, StateDone, "", newID)
 			continue
 		}
 		todo = append(todo, it)
@@ -641,7 +664,7 @@ func (r *Run) run() {
 
 	groups := map[string][]*item{}
 	var order []string
-	for start := 0; start < len(todo); start += 50 {
+	for start := 0; start < len(todo) && r.ctx.Err() == nil; start += 50 {
 		chunk := todo[start:min(start+50, len(todo))]
 		for _, it := range r.info(chunk, spec.TypeIDs, spec.Label) {
 			key := fmt.Sprintf("%s:%d", it.info.CreatorType, it.info.CreatorID)
@@ -688,7 +711,7 @@ func (r *Run) lookup(ids []int64) ([]roblox.AssetInfo, []int64, error) {
 	if err == nil || !invalidIDs(err) {
 		return infos, nil, err
 	}
-	if len(ids) == 1 {
+	if len(ids) <= 1 {
 		return nil, ids, nil
 	}
 
@@ -724,6 +747,9 @@ func (r *Run) info(chunk []*item, typeIDs []int32, label string) []*item {
 	}
 	if len(unknown) > 0 {
 		found, missing, err := r.lookup(unknown)
+		if r.ctx.Err() != nil {
+			return nil
+		}
 		if err != nil {
 			for _, it := range chunk {
 				r.failErr(it, err)
@@ -899,7 +925,7 @@ func (r *Run) transfer(it *item, url string) {
 		return
 	}
 
-	if spec.CloudType == "Decal" && it.info.TypeID == decalType {
+	if spec.CloudType == "Image" && it.info.TypeID == decalType {
 		if data, err = r.decalImage(ctx, it, data); err != nil {
 			if ctx.Err() == nil {
 				r.failErr(it, err)
@@ -910,7 +936,7 @@ func (r *Run) transfer(it *item, url string) {
 
 	contentType := spec.ContentType
 	switch {
-	case spec.CloudType == "Decal":
+	case spec.CloudType == "Image":
 		contentType = sniffImageType(data)
 	case contentType == "":
 		contentType = sniffAudioType(data)
@@ -934,8 +960,10 @@ func (r *Run) transfer(it *item, url string) {
 
 	var op roblox.Operation
 	for {
-		err = r.call(ctx, it, r.keyB.create, func() (err error) {
-			op, err = r.api.CreateAsset(ctx, r.cfg.Key, req)
+		_, buckets := r.key()
+		err = r.call(ctx, it, buckets.create, func() (err error) {
+			key, _ := r.key()
+			op, err = r.api.CreateAsset(ctx, key, req)
 			return err
 		})
 		if errors.Is(err, roblox.ErrModerated) && req.Name != censoredName {
@@ -948,7 +976,7 @@ func (r *Run) transfer(it *item, url string) {
 		return
 	}
 	if err != nil {
-		r.failErr(it, err)
+		r.failBecause(it, err, explainUpload)
 		return
 	}
 
@@ -960,8 +988,10 @@ func (r *Run) transfer(it *item, url string) {
 			return
 		}
 		path := op.Path
-		err = r.call(ctx, it, r.keyB.poll, func() (err error) {
-			op, err = r.api.GetOperation(ctx, r.cfg.Key, path)
+		_, buckets := r.key()
+		err = r.call(ctx, it, buckets.poll, func() (err error) {
+			key, _ := r.key()
+			op, err = r.api.GetOperation(ctx, key, path)
 			return err
 		})
 		if ctx.Err() != nil {
@@ -974,15 +1004,11 @@ func (r *Run) transfer(it *item, url string) {
 	}
 
 	newID := op.AssetID
-	release()
-	if spec.CloudType == "Decal" {
-		if newID, err = r.uploadedImage(ctx, it, op.AssetID); err != nil {
-			if ctx.Err() == nil {
-				r.fail(it, fmt.Sprintf("uploaded as decal %d but couldn't get its image id: %v", op.AssetID, err))
-			}
-			return
-		}
+	if newID <= 0 {
+		r.fail(it, "Roblox finished the upload without giving a new id")
+		return
 	}
+	release()
 
 	r.complete(it, newID)
 }
@@ -1018,24 +1044,6 @@ func (r *Run) decalImage(ctx context.Context, it *item, decal []byte) ([]byte, e
 		return nil, errors.New("no image inside the decal")
 	}
 	return r.fetch(ctx, it, imageID)
-}
-
-func (r *Run) uploadedImage(ctx context.Context, it *item, decalID int64) (int64, error) {
-	var lastErr error
-	for range imageTries {
-		data, err := r.fetch(ctx, it, decalID)
-		if err == nil {
-			if id, ok := DecalImageID(data); ok {
-				return id, nil
-			}
-			err = errors.New("no image inside the decal")
-		}
-		lastErr = err
-		if sleep(ctx, imageRetry) != nil {
-			return 0, ctx.Err()
-		}
-	}
-	return 0, lastErr
 }
 
 func (r *Run) finish() {

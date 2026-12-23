@@ -709,7 +709,7 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 					Halted = true
 					Selection:Set({ Unsafe })
 					Flagged:Set(Unsafe)
-					Connection:Cancel(RunIdOrReason)
+					task.spawn(Connection.Cancel, Connection, RunIdOrReason)
 				end
 				for _, Problem in Problems do
 					warn(`Silk couldn't swap {Problem}`)
@@ -853,11 +853,12 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 			creatorId = CreatorId,
 			isGroup = IsGroup,
 			pluginVersion = Version,
-		}, function(Checked : number, Total : number): boolean
+		}, function(Checked : number, Total : number)
 			Progress:Set(Checked / Total)
 			ProgressLabel:Set(`Checking {Words[Kind]}`)
 			ProgressNumbers:Set(`{Checked} / {Total}`)
-			return not Stopping
+		end, function(): boolean
+			return Stopping
 		end)
 		Progress:Set(0)
 		ProgressNumbers:Set("")
@@ -1273,11 +1274,14 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		Activated = function()
 			if not Running then
 				Stopping = true
+				ProgressLabel:Set("Cancelling")
 				return
 			end
 
 			ProgressLabel:Set("Cancelling")
-			Connection:Cancel(Running)
+			if not Connection:Cancel(Running) then
+				Say("Couldn't reach Silk to cancel. Press Cancel again, or cancel it from Silk's window.", true)
+			end
 		end,
 	}
 	Thread:Configure(Body.Cancel.Button.Stroke) { Color = Color("Line") }

@@ -27,11 +27,9 @@ func (s *Store) SaveActive(a ActiveRun) error {
 	if err != nil {
 		return err
 	}
-	tmp := s.activePath() + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.activePath())
+	s.activeMu.Lock()
+	defer s.activeMu.Unlock()
+	return writeFile(s.activePath(), b)
 }
 
 func (s *Store) LoadActive() (ActiveRun, bool) {
@@ -47,5 +45,7 @@ func (s *Store) LoadActive() (ActiveRun, bool) {
 }
 
 func (s *Store) ClearActive() {
+	s.activeMu.Lock()
+	defer s.activeMu.Unlock()
 	os.Remove(s.activePath())
 }

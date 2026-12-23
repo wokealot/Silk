@@ -11,6 +11,8 @@ import (
 	"github.com/wokealot/Silk/internal/store"
 )
 
+var checkLimit = 45 * time.Second
+
 type CheckItem struct {
 	ID     int64  `json:"id"`
 	Name   string `json:"name"`
@@ -27,6 +29,9 @@ func KindOf(typeID int32) string {
 }
 
 func checkInfo(ctx context.Context, api API, ids []int64) ([]roblox.AssetInfo, []int64, error) {
+	if len(ids) == 0 {
+		return nil, nil, nil
+	}
 	for tries := 0; ; tries++ {
 		if err := infoBucket.Wait(ctx); err != nil {
 			return nil, nil, err
@@ -35,6 +40,7 @@ func checkInfo(ctx context.Context, api API, ids []int64) ([]roblox.AssetInfo, [
 		var rl *roblox.RateLimitError
 		switch {
 		case err == nil:
+			infoBucket.Success()
 			return infos, nil, nil
 		case errors.As(err, &rl) && tries < 5:
 			infoBucket.Pause(rl.RetryAfter)
@@ -48,23 +54,31 @@ func checkInfo(ctx context.Context, api API, ids []int64) ([]roblox.AssetInfo, [
 		half := len(ids) / 2
 		left, badLeft, err := checkInfo(ctx, api, ids[:half])
 		if err != nil {
-			return nil, nil, err
+			return left, badLeft, err
 		}
 		right, badRight, err := checkInfo(ctx, api, ids[half:])
-		if err != nil {
-			return nil, nil, err
-		}
-		return append(left, right...), append(badLeft, badRight...), nil
+		return append(left, right...), append(badLeft, badRight...), err
 	}
 }
 
 func existing(ctx context.Context, api API, ids []int64) []int64 {
-	if err := locateBucket.Wait(ctx); err != nil {
-		return ids
-	}
-	locs, err := api.Locate(ctx, ids, 0)
-	if err != nil || len(locs) != len(ids) {
-		return ids
+	var locs []roblox.Location
+	for tries := 0; ; tries++ {
+		if err := locateBucket.Wait(ctx); err != nil {
+			return ids
+		}
+		var err error
+		locs, err = api.Locate(ctx, ids, 0)
+		var rl *roblox.RateLimitError
+		if errors.As(err, &rl) && tries < 2 {
+			locateBucket.Pause(rl.RetryAfter)
+			continue
+		}
+		if err != nil || len(locs) != len(ids) {
+			return ids
+		}
+		locateBucket.Success()
+		break
 	}
 
 	var real []int64
@@ -82,7 +96,7 @@ func Check(ctx context.Context, api API, st *store.Store, cfg Config) ([]CheckIt
 		return nil, fmt.Errorf("unsupported asset type %s", cfg.AssetType)
 	}
 	bucketsFor(cfg.Key, cfg.Limits)
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, checkLimit)
 	defer cancel()
 
 	target := fmt.Sprintf("%s:%d", cfg.CreatorType, cfg.CreatorID)
@@ -138,15 +152,22 @@ func Check(ctx context.Context, api API, st *store.Store, cfg Config) ([]CheckIt
 	for start := 0; start < len(lookup); start += 50 {
 		chunk := lookup[start:min(start+50, len(lookup))]
 		real := existing(ctx, api, chunk)
-		infos, _, err := checkInfo(ctx, api, real)
-		if err != nil {
-			st.SaveNotes(learned)
-			return nil, err
-		}
+		infos, bad, err := checkInfo(ctx, api, real)
 		for _, in := range infos {
+			i, asked := index[in.ID]
+			if !asked {
+				continue
+			}
 			n := store.AssetNote{Name: in.Name, TypeID: in.TypeID, CreatorType: in.CreatorType, CreatorID: in.CreatorID}
 			learned[in.ID] = n
-			label(&out[index[in.ID]], n)
+			label(&out[i], n)
+		}
+		if err != nil {
+			for _, id := range bad {
+				learned[id] = store.AssetNote{Missing: true}
+			}
+			st.SaveNotes(learned)
+			return nil, err
 		}
 		for _, id := range chunk {
 			if out[index[id]].Status == "" {
@@ -161,15 +182,17 @@ func Check(ctx context.Context, api API, st *store.Store, cfg Config) ([]CheckIt
 }
 
 func forgetDead(ctx context.Context, api API, st *store.Store, target string, items []CheckItem) {
-	olds := map[int64]int{}
+	olds := map[int64][]int{}
 	var news []int64
 	for i, c := range items {
 		if c.Status != "reuploaded" {
 			continue
 		}
 		if id, ok := st.MapGet(c.ID, target); ok {
-			olds[id] = i
-			news = append(news, id)
+			if olds[id] == nil {
+				news = append(news, id)
+			}
+			olds[id] = append(olds[id], i)
 		}
 	}
 
@@ -181,8 +204,10 @@ func forgetDead(ctx context.Context, api API, st *store.Store, target string, it
 		}
 		for _, id := range chunk {
 			if !alive[id] {
-				st.MapDelete(items[olds[id]].ID, target)
-				items[olds[id]].Status = "upload"
+				for _, i := range olds[id] {
+					st.MapDelete(items[i].ID, target)
+					items[i].Status = "upload"
+				}
 			}
 		}
 	}

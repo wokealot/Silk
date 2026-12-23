@@ -24,7 +24,7 @@ import (
 	"github.com/wokealot/Silk/internal/store"
 )
 
-const version = "2.2.4"
+const version = "2.3.0"
 
 //go:embed frontend
 var frontend embed.FS
@@ -113,6 +113,21 @@ func listen(port int, build string) (net.Listener, bool) {
 	return nil, false
 }
 
+func serveIPv6(srv *http.Server, port int) {
+	var err error
+	for range 15 {
+		var ln net.Listener
+		if ln, err = net.Listen("tcp", fmt.Sprintf("[::1]:%d", port)); err == nil {
+			if err = srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+				log.Println("serve ipv6:", err)
+			}
+			return
+		}
+		time.Sleep(time.Second)
+	}
+	log.Println("listen ipv6:", err)
+}
+
 func main() {
 	dir := dataDir()
 	st, err := store.Open(dir)
@@ -143,20 +158,9 @@ func main() {
 	}
 
 	client := roblox.New(roblox.DefaultHosts())
-	if set.Cookie != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		u, err := client.SetCookie(ctx, set.Cookie)
-		if err != nil {
-			log.Println("saved cookie:", err)
-		} else if _, saved := set.Account(u.ID); !saved {
-			set.Remember(u.ID, u.Name)
-			st.SaveSettings(set)
-		}
-		cancel()
-	}
 
 	cleanupOldExe()
-	syncPlugin(pluginsDir(), pluginFile)
+	syncPlugin(pluginsDir(), pluginFor(set.Port))
 	go refreshIcon()
 
 	srv := server.New(st, client, version, client.User)
@@ -171,6 +175,8 @@ func main() {
 	srv.Accent = func() string { return app.accent.Load().(string) }
 	app.quit = func() { once.Do(func() { close(done) }) }
 	srv.OnRun = app.pump
+	app.signingIn.Store(set.Cookie != "")
+	srv.SigningIn = app.signingIn.Load
 	srv.Build = build
 	srv.Groups = client.UserGroups
 	srv.Quota = func() (int, bool) {
@@ -197,22 +203,23 @@ func main() {
 			app.quit()
 		}
 	}()
-	if ln6, err := net.Listen("tcp", fmt.Sprintf("[::1]:%d", set.Port)); err == nil {
-		go func() {
-			if err := httpSrv.Serve(ln6); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.Println("serve ipv6:", err)
-			}
-		}()
-	} else {
-		log.Println("listen ipv6:", err)
-	}
+	go serveIPv6(httpSrv, set.Port)
+
+	signedIn := make(chan struct{})
+	go app.signIn(set.Cookie, func() { close(signedIn) })
 
 	startTray(app.openWindow, func() {
 		srv.Suspend()
 		app.quit()
 	})
 	if open {
-		go app.openWindow()
+		go func() {
+			select {
+			case <-signedIn:
+			case <-time.After(5 * time.Second):
+			}
+			app.openWindow()
+		}()
 	}
 	go app.watchViewers(8 * time.Second)
 	go app.watchUpdates(30 * time.Minute)

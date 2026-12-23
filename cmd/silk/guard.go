@@ -12,7 +12,11 @@ func localHost(r *http.Request) bool {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
 }
 
 func uiGuard(token string, next http.Handler) http.Handler {

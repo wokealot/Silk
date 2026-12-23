@@ -53,7 +53,13 @@ type Request struct {
 	Header      http.Header
 	APIKey      string
 	Cookie      bool
+	Slow        bool
 }
+
+const (
+	quickLimit = 30 * time.Second
+	slowLimit  = 100 * time.Second
+)
 
 type StatusError struct {
 	Code    int
@@ -86,7 +92,7 @@ type Client struct {
 }
 
 func New(h Hosts) *Client {
-	return &Client{HTTP: &http.Client{Timeout: 30 * time.Second}, Hosts: h}
+	return &Client{HTTP: &http.Client{}, Hosts: h}
 }
 
 func (c *Client) User() User {
@@ -112,10 +118,14 @@ func (c *Client) SetCookie(ctx context.Context, cookie string) (User, error) {
 		return User{}, err
 	}
 
-	c.mu.Lock()
-	c.cookie, c.user = cookie, u
-	c.mu.Unlock()
+	c.Use(cookie, u)
 	return u, nil
+}
+
+func (c *Client) Use(cookie string, u User) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cookie, c.user = strings.TrimSpace(cookie), u
 }
 
 func (c *Client) Authenticated(ctx context.Context, cookie string) (User, error) {
@@ -135,6 +145,13 @@ func (c *Client) Do(ctx context.Context, r Request) ([]byte, error) {
 }
 
 func (c *Client) do(ctx context.Context, r Request, cookie string) ([]byte, error) {
+	limit := quickLimit
+	if r.Slow {
+		limit = slowLimit
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+
 	for attempt := 0; ; attempt++ {
 		req, err := c.build(ctx, r, cookie)
 		if err != nil {

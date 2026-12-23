@@ -76,13 +76,16 @@ func (b *Bucket) Pause(d time.Duration) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	until := time.Now().Add(d)
-	if until.After(b.paused) {
+	now := time.Now()
+	fresh := !b.paused.After(now)
+	if until := now.Add(d); until.After(b.paused) {
 		b.paused = until
 	}
 	b.next = b.paused
-	b.gap = min(b.gap*2, b.base*16)
 	b.wins = 0
+	if fresh {
+		b.gap = min(b.gap*2, b.base*16)
+	}
 }
 
 func (b *Bucket) Success() {

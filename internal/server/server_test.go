@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -478,5 +479,68 @@ func TestStatusSendsAccent(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&out)
 	if out.Accent != "blue" {
 		t.Fatalf("accent %q", out.Accent)
+	}
+}
+
+type stuckFake struct {
+	fake
+	asked chan struct{}
+}
+
+func (f *stuckFake) Locate(ctx context.Context, ids []int64, place int64) ([]roblox.Location, error) {
+	select {
+	case f.asked <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestCancelStopsOnlyItsOwnCheck(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SaveSettings(store.Settings{Cookie: "c", UserKey: "uk"})
+	f := &stuckFake{asked: make(chan struct{}, 1)}
+	s := New(st, f, "2.0.0", func() roblox.User { return roblox.User{ID: 77, Name: "woke"} })
+	s.Limits = pipeline.Limits{Create: 60000, Poll: 60000, Locate: 60000, Info: 60000}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	t.Cleanup(s.Close)
+
+	code := make(chan int, 1)
+	go func() {
+		resp, err := http.Post(srv.URL+"/check", "application/json", strings.NewReader(`{"assetType":"Animation","ids":[11000000005],"checkId":"mine"}`))
+		if err != nil {
+			code <- 0
+			return
+		}
+		resp.Body.Close()
+		code <- resp.StatusCode
+	}()
+	<-f.asked
+
+	stop := func(id string) {
+		resp, err := http.Post(srv.URL+"/check/cancel", "application/json", strings.NewReader(`{"checkId":"`+id+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	stop("someone else")
+	select {
+	case got := <-code:
+		t.Fatalf("another check's cancel stopped this one (%d)", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+	stop("mine")
+	select {
+	case got := <-code:
+		if got != http.StatusConflict {
+			t.Fatalf("got %d", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("cancel didn't stop the check")
 	}
 }

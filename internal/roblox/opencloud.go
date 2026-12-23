@@ -145,6 +145,7 @@ func (c *Client) CreateAsset(ctx context.Context, key string, r CreateRequest) (
 		ContentType: contentType,
 		Body:        func() (io.Reader, error) { return bytes.NewReader(payload), nil },
 		APIKey:      key,
+		Slow:        true,
 	})
 	if err != nil {
 		return Operation{}, wrapStatus(err)

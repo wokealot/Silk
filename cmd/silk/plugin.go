@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	_ "embed"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -12,6 +13,12 @@ import (
 
 //go:embed plugin/Silk.rbxmx
 var pluginFile []byte
+
+const defaultPort = `"Port", 38073)`
+
+func pluginFor(port int) []byte {
+	return bytes.Replace(pluginFile, []byte(defaultPort), []byte(fmt.Sprintf(`"Port", %d)`, port)), 1)
+}
 
 func pluginsDir() string {
 	base := os.Getenv("LOCALAPPDATA")

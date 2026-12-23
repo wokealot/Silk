@@ -1,3 +1,21 @@
+# 2.3.0
+
+- Fixed checks getting stuck near the end. A batch where none of the ids were real assets made Silk ask Roblox the same thing until it timed out.
+- Cancel stops a check right away, in the plugin and in Silk.
+- Checks look up several batches at once, so first checks of a place finish sooner.
+- Silk answers the plugin as soon as it opens instead of signing in to Roblox first. If the internet is down when it starts, it keeps retrying the sign-in instead of needing a restart.
+- When another plugin is clogging Studio's local requests, the plugin says so instead of claiming Silk isn't running, and connects by itself once they get through.
+- A slow answer from Silk no longer shows as "Silk isn't running", and the request isn't sent twice.
+- Changing the port in Settings updates the plugin too.
+- Pictures upload directly as images instead of going through a decal first, which saves several requests per picture.
+- Large uploads and downloads get more time before Silk gives up on them.
+- One rate limit from Roblox no longer slows a run down many times over.
+- Saving a new API key during a run uses it for the rest of that run.
+- An upload that finishes without a new id counts as failed instead of swapping in id 0.
+- Swapping ids in scripts can't replace an id that was just swapped in.
+- Settings that can't be read are no longer overwritten, so saved accounts aren't lost.
+- Fixed the Resume button, a wrong total on the dashboard, and profile pictures that never loaded after one failure.
+
 # 2.2.4
 
 - Big runs are faster: Silk saves its id list about once a second instead of after every asset.

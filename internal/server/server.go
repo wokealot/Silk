@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,8 +10,6 @@ import (
 	"strconv"
 	"sync"
 	"time"
-
-	"context"
 
 	"github.com/wokealot/Silk/internal/pipeline"
 	"github.com/wokealot/Silk/internal/roblox"
@@ -25,6 +24,8 @@ type Server struct {
 	Groups func(ctx context.Context, userID int64) ([]roblox.Group, error)
 	Accent func() string
 
+	SigningIn func() bool
+
 	st      *store.Store
 	api     pipeline.API
 	version string
@@ -34,6 +35,13 @@ type Server struct {
 	runs     map[string]*pipeline.Run
 	cur      *pipeline.Run
 	lastPing time.Time
+	checks   map[int]activeCheck
+	checkSeq int
+}
+
+type activeCheck struct {
+	id     string
+	cancel context.CancelFunc
 }
 
 type startBody struct {
@@ -45,10 +53,50 @@ type startBody struct {
 	PlaceIDs      []int64 `json:"placeIds"`
 	PluginVersion string  `json:"pluginVersion"`
 	DeferIDs      []int64 `json:"deferIds"`
+	CheckID       string  `json:"checkId"`
 }
 
 func New(st *store.Store, api pipeline.API, version string, user func() roblox.User) *Server {
-	return &Server{st: st, api: api, version: version, user: user, runs: map[string]*pipeline.Run{}}
+	return &Server{st: st, api: api, version: version, user: user, runs: map[string]*pipeline.Run{}, checks: map[int]activeCheck{}}
+}
+
+func (s *Server) beginCheck(ctx context.Context, id string) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.checkSeq++
+	seq := s.checkSeq
+	s.checks[seq] = activeCheck{id: id, cancel: cancel}
+	return ctx, func() {
+		cancel()
+		s.mu.Lock()
+		delete(s.checks, seq)
+		s.mu.Unlock()
+	}
+}
+
+func (s *Server) Checking() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.checks) > 0
+}
+
+func (s *Server) cancelChecks(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		CheckID string `json:"checkId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil || b.CheckID == "" {
+		reason(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	s.mu.Lock()
+	for _, c := range s.checks {
+		if c.id == b.CheckID {
+			c.cancel()
+		}
+	}
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) track(run *pipeline.Run) {
@@ -107,6 +155,8 @@ func (s *Server) readiness() (bool, string) {
 	switch {
 	case err != nil:
 		return false, "could not read Silk settings"
+	case s.user().ID == 0 && s.SigningIn != nil && s.SigningIn():
+		return false, "Silk is still signing in to Roblox, try again in a moment"
 	case s.user().ID == 0:
 		return false, "add your cookie in Silk settings"
 	case set.UserKey == "":
@@ -124,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /history", s.history)
 	mux.HandleFunc("GET /history/{id}", s.historyRun)
 	mux.HandleFunc("POST /check", s.check)
+	mux.HandleFunc("POST /check/cancel", s.cancelChecks)
 	mux.HandleFunc("GET /targets", s.targets)
 	mux.HandleFunc("POST /known", s.known)
 	return mux
@@ -308,9 +359,21 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 		cfg.CreatorType, cfg.CreatorID = "Group", b.CreatorID
 	}
 	began := time.Now()
-	items, err := pipeline.Check(r.Context(), s.api, s.st, cfg)
+	ctx, end := s.beginCheck(r.Context(), b.CheckID)
+	defer end()
+	items, err := pipeline.Check(ctx, s.api, s.st, cfg)
 	log.Printf("check %s: %d ids in %s", b.AssetType, len(b.IDs), time.Since(began).Round(time.Millisecond))
-	if err != nil {
+	switch {
+	case ctx.Err() != nil:
+		reason(w, http.StatusConflict, "the check was cancelled")
+		return
+	case errors.Is(err, context.DeadlineExceeded):
+		reason(w, http.StatusGatewayTimeout, "Roblox is taking too long to answer, try again in a minute")
+		return
+	case errors.Is(err, roblox.ErrCookieInvalid):
+		reason(w, http.StatusUnauthorized, "your Roblox cookie expired, add it again in Silk settings")
+		return
+	case err != nil:
 		reason(w, http.StatusBadGateway, "couldn't check the ids with Roblox: "+err.Error())
 		return
 	}

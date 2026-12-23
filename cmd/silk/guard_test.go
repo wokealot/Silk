@@ -113,3 +113,16 @@ func TestInstallPlugin(t *testing.T) {
 		t.Fatal("not installed")
 	}
 }
+
+func TestLocalHostNames(t *testing.T) {
+	for host, want := range map[string]bool{
+		"localhost:38073": true, "127.0.0.1:38073": true, "[::1]:38073": true, "[::1]": true,
+		"evil.example:38073": false, "localhost.evil.example": false, "192.168.1.5:38073": false,
+	} {
+		req := httptest.NewRequest("GET", "/status", nil)
+		req.Host = host
+		if got := localHost(req); got != want {
+			t.Errorf("localHost(%q) = %v", host, got)
+		}
+	}
+}

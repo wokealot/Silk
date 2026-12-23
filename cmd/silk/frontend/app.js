@@ -326,7 +326,7 @@ function renderRecent(a) {
 
 function renderTotals(a) {
   const t = a.totals || { reuploaded: 0, failed: 0, runs: 0, remembered: 0 };
-  countTo($("t-done"), t.reuploaded);
+  countTo($("total-done"), t.reuploaded);
   $("t-runs").textContent = t.runs.toLocaleString();
   $("t-ids").textContent = t.remembered.toLocaleString();
   const tried = t.reuploaded + t.failed;
@@ -438,7 +438,7 @@ function renderWho() {
     text.append(el("b", {}, a.user.displayName || a.user.name), el("span", { class: "handle" }, `@${a.user.name}`));
     who.title = `${a.user.displayName || a.user.name} (@${a.user.name})`;
   } else {
-    text.append("Not signed in");
+    text.append(a.signingIn ? "Signing in…" : "Not signed in");
   }
   who.append(text);
 }
@@ -510,7 +510,7 @@ function setupSteps() {
 
 function ready() {
   const s = setupSteps();
-  return s.cookie && s.key;
+  return (s.cookie || !!(state.app && state.app.signingIn)) && s.key;
 }
 
 function renderBanner(run) {
@@ -1020,13 +1020,14 @@ $("log-search").addEventListener("input", (e) => {
 });
 
 $("btn-resume").addEventListener("click", async (e) => {
-  e.currentTarget.disabled = true;
+  const button = e.currentTarget;
+  button.disabled = true;
   try {
     await post("/api/resume");
   } catch (err) {
     $("resume-text").textContent = err.message;
   }
-  e.currentTarget.disabled = false;
+  button.disabled = false;
   refresh();
 });
 
@@ -1116,7 +1117,7 @@ bindForm("form-key", "msg-key", async () => {
 
 bindForm("form-port", "msg-port", async () => {
   await post("/api/port", { port: Number($("port").value) });
-  return "Saved. Restart Silk to use the new port.";
+  return "Saved. Restart Silk, then Studio, to use the new port.";
 });
 
 for (const id of ["step-cookie", "step-key"]) {
@@ -1159,7 +1160,7 @@ $("btn-pause").addEventListener("click", () => {
   const paused = state.app && state.app.run && state.app.run.state === "Paused";
   post(paused ? "/api/run/resume" : "/api/run/pause");
 });
-$("btn-cancel").addEventListener("click", () => post("/api/run/cancel"));
+$("btn-cancel").addEventListener("click", () => post("/api/run/cancel").catch(() => refresh()));
 $("btn-retry").addEventListener("click", async (e) => {
   const button = e.currentTarget;
   button.disabled = true;

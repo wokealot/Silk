@@ -27,6 +27,7 @@ func TestEveryPluginRouteReachesTheServer(t *testing.T) {
 		{"POST", "/runs"},
 		{"GET", "/runs/abc/results"},
 		{"POST", "/check"},
+		{"POST", "/check/cancel"},
 		{"POST", "/known"},
 		{"GET", "/targets"},
 	} {

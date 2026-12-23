@@ -91,6 +91,8 @@ type Store struct {
 	mapDirty bool
 	mapSaved time.Time
 
+	activeMu sync.Mutex
+
 	runsMu  sync.Mutex
 	runs    []RunRecord
 	runsSet bool
@@ -122,6 +124,12 @@ func Open(dir string) (*Store, error) {
 	if b, err := os.ReadFile(filepath.Join(dir, "assets.json")); err == nil {
 		json.Unmarshal(b, &s.notes)
 	}
+	if s.ids == nil {
+		s.ids = map[string]map[int64]int64{}
+	}
+	if s.notes == nil {
+		s.notes = map[int64]AssetNote{}
+	}
 	return s, nil
 }
 
@@ -130,7 +138,14 @@ func writeFile(path string, data []byte) error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	var err error
+	for range 10 {
+		if err = os.Rename(tmp, path); err == nil {
+			return nil
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return err
 }
 
 func seal(s string) (string, error) {
@@ -177,10 +192,10 @@ func (s *Store) LoadSettings() (Settings, error) {
 		out.Accent = f.Accent
 	}
 	if out.Cookie, err = open(f.Cookie); err != nil {
-		return out, err
+		out.Cookie = ""
 	}
 	if out.UserKey, err = open(f.UserKey); err != nil {
-		return out, err
+		out.UserKey = ""
 	}
 	for _, a := range f.Accounts {
 		acc := Account{ID: a.ID, Name: a.Name}
@@ -247,8 +262,13 @@ func (s *Store) saveMapLocked() error {
 	if err != nil {
 		return err
 	}
-	s.mapDirty, s.mapSaved = false, time.Now()
-	return writeFile(filepath.Join(s.Dir, "map.json"), b)
+	s.mapSaved = time.Now()
+	if err := writeFile(filepath.Join(s.Dir, "map.json"), b); err != nil {
+		s.mapDirty = true
+		return err
+	}
+	s.mapDirty = false
+	return nil
 }
 
 func (s *Store) MapPutLater(oldID int64, target string, newID int64) error {

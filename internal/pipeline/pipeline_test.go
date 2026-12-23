@@ -488,16 +488,16 @@ func TestImageUploadSwapsImageID(t *testing.T) {
 	f := imageFake()
 	f.info[300000000001] = roblox.AssetInfo{ID: 300000000001, Name: "Logo", TypeID: 1, CreatorType: "User", CreatorID: 77}
 	f.files["https://cdn/300000000001"] = []byte(pngBytes)
-	f.files["https://cdn/1001"] = decalXML(555000000001)
+
 	c := cfg(300000000001)
 	c.AssetType = "Image"
 	r := Start(context.Background(), f, openStore(t), c)
 	snap := wait(t, r)
 	pairs, _, _ := r.Results(0)
-	if snap.Done != 1 || len(pairs) != 1 || pairs[0].NewID != 555000000001 {
+	if snap.Done != 1 || len(pairs) != 1 || pairs[0].NewID != 1001 {
 		t.Fatalf("snap %+v pairs %v items %+v", snap, pairs, r.Items())
 	}
-	if f.creates[0].AssetType != "Decal" || f.creates[0].ContentType != "image/png" {
+	if f.creates[0].AssetType != "Image" || f.creates[0].ContentType != "image/png" {
 		t.Fatalf("create %+v", f.creates[0])
 	}
 }
@@ -507,13 +507,13 @@ func TestDecalSourceUsesItsImage(t *testing.T) {
 	f.info[300000000002] = roblox.AssetInfo{ID: 300000000002, Name: "Sign", TypeID: 13, CreatorType: "User", CreatorID: 77}
 	f.files["https://cdn/300000000002"] = decalXML(400000000002)
 	f.files["https://cdn/400000000002"] = []byte(pngBytes)
-	f.files["https://cdn/1001"] = decalXML(555000000002)
+
 	c := cfg(300000000002)
 	c.AssetType = "Image"
 	r := Start(context.Background(), f, openStore(t), c)
 	snap := wait(t, r)
 	pairs, _, _ := r.Results(0)
-	if snap.Done != 1 || pairs[0].NewID != 555000000002 || string(f.creates[0].Data) != pngBytes {
+	if snap.Done != 1 || pairs[0].NewID != 1001 || string(f.creates[0].Data) != pngBytes {
 		t.Fatalf("snap %+v pairs %v items %+v", snap, pairs, r.Items())
 	}
 }
@@ -812,5 +812,81 @@ func TestCheckForgetsDeadReuploads(t *testing.T) {
 	}
 	if _, ok := st.MapGet(110000000000201, "Group:9"); ok {
 		t.Fatal("dead mapping kept")
+	}
+}
+
+type rejectsEmpty struct {
+	*fakeAPI
+	calls int
+}
+
+func (s *rejectsEmpty) AssetsInfo(ctx context.Context, ids []int64) ([]roblox.AssetInfo, error) {
+	s.calls++
+	if len(ids) == 0 {
+		return nil, &roblox.StatusError{Code: 400, Message: "No AssetIds were provided."}
+	}
+	return s.fakeAPI.AssetsInfo(ctx, ids)
+}
+
+func TestCheckFinishesWhenNothingInTheBatchExists(t *testing.T) {
+	f := newFake()
+	f.locate = func(ids []int64, place int64) ([]roblox.Location, error) {
+		out := make([]roblox.Location, len(ids))
+		for i, id := range ids {
+			out[i] = roblox.Location{AssetID: id, Code: 404, Error: "Request asset was not found"}
+		}
+		return out, nil
+	}
+	api := &rejectsEmpty{fakeAPI: f}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	items, err := Check(ctx, api, openStore(t), cfg(110000000000301, 110000000000302, 110000000000303))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if api.calls != 0 {
+		t.Fatalf("asked about nothing %d times", api.calls)
+	}
+	for _, it := range items {
+		if it.Status != "notAsset" {
+			t.Fatalf("got %+v", it)
+		}
+	}
+}
+
+func TestCheckForgetsEveryOldIDOfADeadReupload(t *testing.T) {
+	f := newFake()
+	f.anim(110000000000401, 110000000000402)
+	f.locate = func(ids []int64, place int64) ([]roblox.Location, error) {
+		out := make([]roblox.Location, len(ids))
+		for i, id := range ids {
+			out[i] = roblox.Location{AssetID: id, URL: "u"}
+			if id == 777 {
+				out[i] = roblox.Location{AssetID: id, Code: 404, Error: "Request asset was not found"}
+			}
+		}
+		return out, nil
+	}
+	st := openStore(t)
+	st.MapPut(110000000000401, "Group:9", 777)
+	st.MapPut(110000000000402, "Group:9", 777)
+	items, err := Check(context.Background(), f, st, cfg(110000000000401, 110000000000402))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range items {
+		if it.Status != "upload" {
+			t.Fatalf("got %+v", it)
+		}
+	}
+}
+
+func TestUploadWithoutANewIDFails(t *testing.T) {
+	f := newFake()
+	f.anim(110000000000501)
+	f.create = func(roblox.CreateRequest) (roblox.Operation, error) { return roblox.Operation{Done: true}, nil }
+	snap := wait(t, Start(context.Background(), f, openStore(t), cfg(110000000000501)))
+	if snap.Failed != 1 || snap.Done != 0 {
+		t.Fatalf("snap %+v", snap)
 	}
 }
