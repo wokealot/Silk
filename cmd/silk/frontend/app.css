@@ -204,7 +204,7 @@ input.narrow { flex: 0 0 140px; }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
 .dot.ok { background: var(--ok); }
 .dot.bad { background: var(--bad); }
-.dot.idle { background: var(--faint); }
+.dot.skipped { background: var(--faint); }
 
 .split { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 34px; }
 

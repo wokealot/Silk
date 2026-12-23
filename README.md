@@ -23,16 +23,23 @@
 
 That's it. Silk uploads everything and swaps the new ids into your place as they finish.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/run-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/run-light.png">
+  <img src="docs/images/run-dark.png" alt="A run in progress in Silk">
+</picture>
+
 ## Features
 
 - Animations, sounds, meshes and images, or all of them at once with **Reupload everything**
 - Choose which image kinds to grab (decals, UI, particles, mesh textures, skies)
-- Skips assets you already own, and never uploads the same asset twice
+- Checks what every id is before uploading, several batches at once, and remembers it for next time
+- Skips assets you already own, and reuses earlier uploads instead of uploading them again
 - Upload to you, the place owner, or one of your groups
 - Keep several Roblox accounts saved and switch between them from your name in the sidebar
 - Dashboard with your uploads, your monthly sound quota and recent runs
 - Warns you before a run goes over your sound quota, and keeps the rest for after it resets
-- Cancel from the plugin, resume runs that got cut off, and undo any earlier run, even after closing Studio
+- Cancel a check or a run at any time, resume runs that got cut off, and undo any earlier run, even after closing Studio
 - Keeps your textures safe: if a mesh swap ever changes a part, the run stops and shows you which one
 - Time left and taskbar progress, plus a Windows notification when a run finishes
 - History with search, the old and new ids of every run, and export
@@ -46,6 +53,8 @@ Only reupload assets you have the rights to.
 - **Which account to use:** new uploads only work in a place when the place's owner owns them. For a place owned by you, Silk has to be on that account. For a group place, any account that can create items in the group works.
 - **"Silk and the plugin are different versions":** update Silk, then restart Studio. Studio only loads plugin updates when it starts.
 - **"Turn on HTTP requests":** in Studio, open Game Settings, then Security, and turn on Allow HTTP Requests.
+- **"Studio is backed up":** another Studio plugin keeps calling an app that isn't open, and Silk has to wait behind it. Turn that plugin off or open its app, then restart Studio.
+- **Changed the port?** Restart Silk, then Studio. Silk updates the plugin to match.
 - **Sounds:** Roblox limits how many sounds you can upload each month. Silk shows how many you have left and saves the rest for after the reset.
 
 ## Building
