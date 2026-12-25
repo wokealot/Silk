@@ -152,8 +152,10 @@ function Link.Spawn(self : Link, Callback : () -> ())
 	table.insert(self.Threads, task.spawn(Callback))
 end
 
-function Link.Watch(self : Link, OnStatus : (Status) -> ())
+function Link.Watch(self : Link, Active : () -> boolean, OnStatus : (Status) -> ())
 	local Asked: number? = nil
+	local Open = false
+	local OpenedAt = 0
 	local Clogged = false
 
 	local function Report(Current : Status)
@@ -166,9 +168,15 @@ function Link.Watch(self : Link, OnStatus : (Status) -> ())
 
 	self:Spawn(function()
 		while not self.Stopped do
+			if Active() ~= Open then
+				Report({ Connected = false, Ready = false, Label = "Connecting" })
+				OpenedAt = os.clock()
+				Open = not Open
+			end
+
 			local Now = os.clock()
 			local Limit = if self.Online then 40 else SlowAfter
-			if Asked and Now - Asked > Limit and Now - self.SeenAt > Limit then
+			if Open and Asked and Now - math.max(Asked, OpenedAt) > Limit and Now - self.SeenAt > Limit then
 				Report({
 					Connected = false,
 					Ready = false,
@@ -180,7 +188,7 @@ function Link.Watch(self : Link, OnStatus : (Status) -> ())
 					warn("[Silk] Studio is taking a long time to send local requests. Another plugin is probably calling a localhost app that isn't open, and Silk has to wait behind it. Turn that plugin off (or open its app), then restart Studio.")
 				end
 			end
-			task.wait(1)
+			task.wait(0.2)
 		end
 	end)
 
@@ -188,13 +196,22 @@ function Link.Watch(self : Link, OnStatus : (Status) -> ())
 		local Warned: string? = nil
 
 		while not self.Stopped do
+			if not Open then
+				task.wait(0.1)
+				continue
+			end
+
 			Asked = os.clock()
 			local Ok, Code, Data, Err = self:Request("GET", "/status")
 			local Took = os.clock() - (Asked :: number)
 			Asked = nil
+			if not Open or not Active() then
+				task.wait(0.1)
+				continue
+			end
+
 			if Ok and Data then
 				Warned = nil
-				Clogged = false
 				Report({
 					Connected = true,
 					Ready = Data.ready,

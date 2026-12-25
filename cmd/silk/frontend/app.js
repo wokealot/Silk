@@ -114,7 +114,7 @@ function timeLeft(run, handled) {
 function pluginStatus(a) {
   if (!ready()) return ["warn", "Finish setup first"];
   if (a.pluginSeen) return ["ok", "Plugin connected"];
-  if (a.pluginInstalled) return ["", "Waiting for Studio"];
+  if (a.pluginInstalled) return ["", "Open the Silk panel in Studio"];
   return ["warn", "Plugin not installed"];
 }
 

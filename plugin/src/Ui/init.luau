@@ -344,6 +344,10 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 	end
 
 	local function Rescan()
+		if not Widget.Enabled then
+			return
+		end
+
 		if Scanning then
 			Dirty = true
 			return
@@ -1495,7 +1499,9 @@ local function Mount(Widget : DockWidgetPluginGui, Plugin : Plugin, Thread : any
 		end
 	end)
 
-	Connection:Watch(function(Current)
+	Connection:Watch(function(): boolean
+		return Widget.Enabled
+	end, function(Current)
 		Status:Set(Current)
 		if Current.Accent and Current.Accent ~= Accent then
 			Accent = Current.Accent

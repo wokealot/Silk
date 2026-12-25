@@ -1,3 +1,9 @@
+# 2.3.1
+
+- The plugin only talks to Silk while its panel is open. With the panel closed it doesn't connect, scan the place or print anything. A run you already started keeps going.
+- Opening the panel shows "Connecting" instead of "Silk isn't running" until Silk answers.
+- Fixed the misplaced dot next to "skipped" in the app.
+
 # 2.3.0
 
 - Fixed checks getting stuck near the end. A batch where none of the ids were real assets made Silk ask Roblox the same thing until it timed out.
